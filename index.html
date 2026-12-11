@@ -194,7 +194,107 @@ table.lt input[type=text]{width:150px}
    ・外部ライブラリなし、ネットワーク通信なし（CSPで禁止）
    ・ファイルの読み書きはユーザーが選んだファイルのみ
    ===================================================================== */
-const REV = 62;
+const REV = 70;
+const ARROW_TYPES=[
+  {id:0,name:'塗り潰し矢印',dxf:''},
+  {id:2,name:'空矢印',dxf:'_CLOSEDBLANK'},
+  {id:3,name:'閉矢印',dxf:'_CLOSED'},
+  {id:4,name:'黒丸',dxf:'_DOT'},
+  {id:5,name:'ティック(太)',dxf:'_ARCHTICK'},
+  {id:6,name:'ティック',dxf:'_OBLIQUE'},
+  {id:7,name:'開矢印',dxf:'_OPEN'},
+  {id:8,name:'白丸 1',dxf:'_ORIGIN'},
+  {id:9,name:'白丸 2',dxf:'_ORIGIN2'},
+  {id:10,name:'直角矢印',dxf:'_OPEN90'},
+  {id:1,name:'30度開矢印',dxf:'_OPEN30'},
+  {id:11,name:'小黒丸',dxf:'_DOTSMALL'},
+  {id:12,name:'空白丸',dxf:'_DOTBLANK'},
+  {id:13,name:'小空白丸',dxf:'_SMALL'},
+  {id:14,name:'四角',dxf:'_BOX'},
+  {id:15,name:'塗り潰し四角',dxf:'_BOXFILLED'},
+  {id:16,name:'空白データム',dxf:'_DATUMBLANK'},
+  {id:17,name:'塗り潰しデータム',dxf:'_DATUMFILLED'},
+  {id:18,name:'波形',dxf:'_INTEGRAL'},
+  {id:19,name:'なし',dxf:'_NONE'}
+];
+function normArrowType(v){
+  const n=parseInt(v);
+  return ARROW_TYPES.some(a=>a.id===n)?n:0;
+}
+function arrowTypeFromDxfName(nm){
+  const u=String(nm||'').trim().toUpperCase().replace(/^_/,'');
+  if(!u||u==='CLOSEDFILLED')return 0;
+  const hit=ARROW_TYPES.find(a=>a.dxf.replace(/^_/,'')===u);
+  return hit?hit.id:0;
+}
+function drawArrowIconCanvas(cvs,typeId){
+  const g=cvs.getContext('2d'),W=cvs.width,H=cvs.height;
+  g.clearRect(0,0,W,H);
+  g.fillStyle='#1b1f24';g.fillRect(0,0,W,H);
+  const its=[];const tip={x:12,y:H/2},right={x:W-4,y:H/2};
+  its.push({k:'L',pts:[{x:12,y:3},{x:12,y:H-3}]});
+  its.push({k:'L',pts:[tip,right]});
+  arrowItems(its,tip,{x:1,y:0},13,normArrowType(typeId));
+  g.strokeStyle='#7fb4ff';g.fillStyle='#7fb4ff';g.lineWidth=1.3;
+  for(const it of its){
+    if(it.k==='L'&&it.pts.length){
+      g.beginPath();g.moveTo(it.pts[0].x,H-it.pts[0].y);
+      for(let i=1;i<it.pts.length;i++)g.lineTo(it.pts[i].x,H-it.pts[i].y);
+      if(it.closed)g.closePath();g.stroke();
+    }else if(it.k==='F'&&it.pts.length){
+      g.beginPath();g.moveTo(it.pts[0].x,H-it.pts[0].y);
+      for(let i=1;i<it.pts.length;i++)g.lineTo(it.pts[i].x,H-it.pts[i].y);
+      g.closePath();g.fill();
+    }
+  }
+}
+function arrowTypeSelectEl(curVal,onChange){
+  let _val=normArrowType(curVal);
+  const listeners=[];
+  if(typeof onChange==='function')listeners.push(onChange);
+  const btnCvs=el('canvas',{width:38,height:18,style:{display:'block',flex:'none',borderRadius:'2px'}});
+  const btnLbl=el('span',{style:{flex:'1',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis',textAlign:'left'}});
+  const btnArr=el('span',{style:{color:'#9aa5b4',fontSize:'10px',marginLeft:'4px'}},'▾');
+  const wrap=el('div',{tabIndex:0,style:{display:'inline-flex',alignItems:'center',gap:'6px',height:'24px',minWidth:'165px',padding:'0 6px',background:'#1b1f24',border:'1px solid #46505c',borderRadius:'2px',color:'#fff',cursor:'pointer',userSelect:'none',fontSize:'12px'}},btnCvs,btnLbl,btnArr);
+  const syncView=()=>{
+    const item=ARROW_TYPES.find(a=>a.id===_val)||ARROW_TYPES[0];
+    btnLbl.textContent=item.name;
+    drawArrowIconCanvas(btnCvs,_val);
+  };
+  Object.defineProperty(wrap,'value',{
+    get(){return String(_val);},
+    set(v){_val=normArrowType(v);syncView();}
+  });
+  wrap.addEventListener=(ev,fn)=>{if(ev==='change'&&typeof fn==='function')listeners.push(fn);};
+  const openDrop=()=>{
+    const old=document.querySelector('.arrow-drop');if(old){old.remove();return;}
+    const r=wrap.getBoundingClientRect();
+    const drop=el('div',{class:'ldrop arrow-drop',style:{left:r.left+'px',top:(r.bottom+2)+'px',minWidth:Math.max(r.width,210)+'px',maxHeight:'320px',zIndex:90,padding:'2px 0'}});
+    const close=()=>{drop.remove();document.removeEventListener('mousedown',onOut);document.removeEventListener('keydown',onEsc);};
+    const onOut=ev=>{if(!drop.contains(ev.target)&&!wrap.contains(ev.target))close();};
+    const onEsc=ev=>{if(ev.key==='Escape'){ev.stopPropagation();close();}};
+    for(const a of ARROW_TYPES){
+      const ic=el('canvas',{width:42,height:20,style:{display:'block',flex:'none',border:'1px solid #343b44',borderRadius:'2px'}});
+      drawArrowIconCanvas(ic,a.id);
+      const row=el('div',{class:'row'+(a.id===_val?' act':''),style:{padding:'3px 8px',gap:'8px'}},ic,el('span',{class:'nm'},a.name));
+      row.onmousedown=ev=>ev.preventDefault();
+      row.onclick=()=>{
+        _val=a.id;syncView();close();
+        for(const fn of listeners)fn({target:wrap});
+      };
+      drop.appendChild(row);
+    }
+    document.body.appendChild(drop);
+    const rc=drop.getBoundingClientRect();
+    if(rc.bottom>window.innerHeight-6)drop.style.top=Math.max(6,r.top-rc.height-2)+'px';
+    if(rc.right>window.innerWidth-6)drop.style.left=Math.max(6,window.innerWidth-rc.width-6)+'px';
+    setTimeout(()=>{document.addEventListener('mousedown',onOut);document.addEventListener('keydown',onEsc);},0);
+  };
+  wrap.onmousedown=ev=>{ev.preventDefault();openDrop();};
+  wrap.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '||ev.key==='ArrowDown'){ev.preventDefault();openDrop();}};
+  syncView();
+  return wrap;
+}
 const FONT_LIST = [
   {id:'MS Gothic',label:'ＭＳ ゴシック（CAD標準）',css:'"MS Gothic","Yu Gothic","Meiryo",monospace'},
   {id:'MS Mincho',label:'ＭＳ 明朝',css:'"MS Mincho","Yu Mincho","Hiragino Mincho ProN",serif'},
@@ -306,7 +406,7 @@ function defaultDimStylesFromSt(st){
     dimScale:st.dimScale>0?st.dimScale:100,
     dimTextPaper:st.dimTextPaper>0?st.dimTextPaper:2.5,
     dimArrowPaper:st.dimArrowPaper>0?st.dimArrowPaper:2.5,
-    arrowType:st.arrowType===0?0:1,
+    arrowType:normArrowType(st.arrowType),
     dimDec:clamp(parseInt(st.dimDec)||0,0,3)
   })];
 }
@@ -415,28 +515,112 @@ function expandInsert(e,depth){
   depth=depth||0;
   const isDimB=isDimBlkInsert(e);
   const S2=isDimB?dimSt(e):null;
-  const dimSig=isDimB?('|'+S2.styleName+'|'+S2.ds+'|'+S2.th+'|'+S2.asz):'';
+  const dimSig=isDimB?('|'+S2.styleName+'|'+S2.ds+'|'+S2.th+'|'+S2.asz+'|'+S2.type1+'|'+S2.type2):'';
   const key=e.name+'|'+e.p.x+'|'+e.p.y+'|'+e.sx+'|'+e.sy+'|'+e.rot+'|'+e.layer+'|'+e.color+'|'+e.lt+dimSig+'|'+blockVer;
   const c=xcache.get(e);if(c&&c.key===key)return c.list;
   const b=doc.blocks[e.name],out=[];
   if(b&&depth<8){
-    // 寸法匿名ブロック(*D)の場合、元の文字高さ・矢印サイズから倍率比を算出して連動させる
-    let textScaleRatio=1,arrowScaleRatio=1;
+    // 寸法匿名ブロック(*D)の場合、元の文字高さ・矢印サイズ・矢印種類と連動させる
+    let textScaleRatio=1,arrowScaleRatio=1,origArrowLen=0,replaceDimArrows=false,dimArrowTips=[];
+    const origTxt=isDimB?b.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0):null;
+    const ta0=origTxt?readableAng(origTxt.rot||0):0;
+    const tu0=P(Math.cos(ta0),Math.sin(ta0));
+    const bLines=isDimB?b.ents.filter(x=>x.t==='line'&&dist(x.a,x.b)>1e-9):[];
+    const isArrowLine=(ln)=>{
+      const L=dist(ln.a,ln.b);
+      if(L<=1e-9)return false;
+      const u=unit(sub(ln.b,ln.a));
+      const isPar=Math.abs(cross(u,tu0))<0.04;
+      const isPerp=Math.abs(dot(u,tu0))<0.04;
+      if(!isPar&&!isPerp){
+        const maxRef=origTxt?origTxt.h*4.0:1e9;
+        return L<=maxRef;
+      }
+      return false;
+    };
+    const isArrowEnt=(x)=>{
+      if(x.t==='solid'&&Array.isArray(x.pts)&&x.pts.length>=3)return true;
+      if(x.t==='pline'&&!x.closed&&Array.isArray(x.pts)&&x.pts.length===3)return true;
+      if(x.t==='line'&&isArrowLine(x))return true;
+      if(x.t==='insert')return true;
+      return false;
+    };
     if(isDimB&&S2){
-      const origTxt=b.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
       if(origTxt&&origTxt.h>1e-9&&S2.th>1e-6)textScaleRatio=S2.th/origTxt.h;
       const origSolid=b.ents.find(x=>x.t==='solid'&&Array.isArray(x.pts)&&x.pts.length>=3);
+      const origPlineArrow=b.ents.find(x=>x.t==='pline'&&!x.closed&&Array.isArray(x.pts)&&x.pts.length===3);
+      const origLineArrow=bLines.find(isArrowLine);
       if(origSolid){
         const p0=origSolid.pts[0],p1=origSolid.pts[1],p2=origSolid.pts[2];
-        const origAsz=Math.max(dist(p0,p1),dist(p0,p2),dist(p1,p2));
-        if(origAsz>1e-9)arrowScaleRatio=S2.asz/origAsz;
-      }else{
-        arrowScaleRatio=textScaleRatio;
+        origArrowLen=Math.max(dist(p0,p1),dist(p0,p2),dist(p1,p2));
+      }else if(origPlineArrow){
+        origArrowLen=Math.max(dist(origPlineArrow.pts[0],origPlineArrow.pts[1]),dist(origPlineArrow.pts[1],origPlineArrow.pts[2]));
+      }else if(origLineArrow){
+        origArrowLen=dist(origLineArrow.a,origLineArrow.b);
+      }
+      if(origArrowLen>1e-9&&S2.asz>1e-6)arrowScaleRatio=S2.asz/origArrowLen;
+      else arrowScaleRatio=textScaleRatio;
+
+      // 寸法線（文字と平行な最も長い線分）と左右の寸法補助線（直交線分）の交点を算出し、矢印先端を補助線にピッタリ一致させる
+      const parLines0=bLines.filter(ln=>Math.abs(cross(unit(sub(ln.b,ln.a)),tu0))<0.05);
+      const perpLines0=bLines.filter(ln=>Math.abs(dot(unit(sub(ln.b,ln.a)),tu0))<0.05);
+      if(parLines0.length){
+        parLines0.sort((a,b)=>dist(b.a,b.b)-dist(a.a,a.b));
+        const mainDimLn=parLines0[0];
+        const dVec=sub(mainDimLn.b,mainDimLn.a);
+        if(dist(mainDimLn.a,mainDimLn.b)>1e-6){
+          const uDir=unit(dVec);
+          let tip1=P(mainDimLn.a.x,mainDimLn.a.y),tip2=P(mainDimLn.b.x,mainDimLn.b.y);
+          if(perpLines0.length>=2){
+            // 寸法線の無限直線と各寸法補助線との交点を求め、両端の補助線位置を取得
+            const farA=sub(tip1,mul(uDir,1e6)),farB=add(tip2,mul(uDir,1e6));
+            const hits=[];
+            for(const pl of perpLines0){
+              const ix=lineX(farA,farB,pl.a,pl.b);
+              if(ix)hits.push({p:ix,t:dot(sub(ix,tip1),uDir)});
+            }
+            if(hits.length>=2){
+              hits.sort((a,b)=>a.t-b.t);
+              tip1=hits[0].p;
+              tip2=hits[hits.length-1].p;
+            }
+          }else if(origArrowLen>1e-9){
+            // 補助線が無い場合（内向き矢印など）は元の矢印長さ分だけ外側へ補正
+            tip1=sub(tip1,mul(uDir,origArrowLen));
+            tip2=add(tip2,mul(uDir,origArrowLen));
+          }
+          replaceDimArrows=true;
+          dimArrowTips=[
+            {tip:tip1,dir:uDir,layer:mainDimLn.layer,color:mainDimLn.color,lt:mainDimLn.lt,mainRef:mainDimLn},
+            {tip:tip2,dir:mul(uDir,-1),layer:mainDimLn.layer,color:mainDimLn.color,lt:mainDimLn.lt,mainRef:mainDimLn}
+          ];
+        }
       }
     }
     const sx=e.sx||1,sy=e.sy||1,rot=e.rot||0;
-    for(const c0 of b.ents){const ch=clone(c0);
-      if(isDimB&&S2){
+    const entsToIter=b.ents.map(x=>clone(x));
+    if(isDimB&&S2&&replaceDimArrows){
+      // 既存の矢印図形を除外し、選択された矢印種類(S2.type)の図形を生成して追加
+      for(let i=entsToIter.length-1;i>=0;i--)if(isArrowEnt(entsToIter[i]))entsToIter.splice(i,1);
+      // 寸法線本体を左右の矢印先端(tip1〜tip2)まで伸ばして隙間をなくす
+      if(dimArrowTips.length===2&&dimArrowTips[0].mainRef){
+        const ref0=dimArrowTips[0].mainRef;
+        const targetLn=entsToIter.find(x=>x.t==='line'&&dist(x.a,ref0.a)<1e-6&&dist(x.b,ref0.b)<1e-6);
+        if(targetLn){targetLn.a=P(dimArrowTips[0].tip.x,dimArrowTips[0].tip.y);targetLn.b=P(dimArrowTips[1].tip.x,dimArrowTips[1].tip.y);}
+      }
+      const genItems=[];
+      dimArrowTips.forEach((tp,idx)=>{
+        const tUse=idx===0?S2.type1:S2.type2;
+        arrowItems(genItems,tp.tip,tp.dir,S2.asz,tUse);
+      });
+      const refProp=dimArrowTips[0]||{layer:'0',color:0};
+      for(const it of genItems){
+        if(it.k==='F')entsToIter.push({t:'solid',pts:it.pts,layer:refProp.layer,color:refProp.color});
+        else if(it.k==='L')entsToIter.push({t:'pline',pts:it.pts,closed:!!it.closed,layer:refProp.layer,color:refProp.color});
+      }
+    }
+    for(const c0 of entsToIter){const ch=clone(c0);
+      if(isDimB&&S2&&(!replaceDimArrows||(ch.t==='text'||ch.t==='mtext'))){
         if((ch.t==='text'||ch.t==='mtext')&&ch.h>0){
           const oldH=ch.h;
           if(Math.abs(textScaleRatio-1)>1e-6){
@@ -447,29 +631,25 @@ function expandInsert(e,depth){
           const ta=readableAng(ch.rot||0);
           ch.rot=ta;
           const tu=P(Math.cos(ta),Math.sin(ta)),tn=P(-tu.y,tu.x);
-          const parLines=b.ents.filter(x=>x.t==='line'&&dist(x.a,x.b)>1e-6&&Math.abs(cross(unit(sub(x.b,x.a)),tu))<0.05);
+          const parLines=bLines.filter(ln=>Math.abs(cross(unit(sub(ln.b,ln.a)),tu))<0.05);
           if(parLines.length){
-            // 文字位置に最も近い寸法線を探す
             let bestLn=parLines[0],bestNd=Infinity;
             for(const ln of parLines){
               const nd=Math.abs(dot(sub(ch.p,ln.a),tn));
               if(nd<bestNd){bestNd=nd;bestLn=ln;}
             }
             const signedDist=dot(sub(ch.p,bestLn.a),tn);
-            // 現在の文字下端が寸法線からどれだけ離れているかを計算
-            // (va: 0=ベースライン, 1=下, 2=中央, 3=上)
             const va=ch.t==='mtext'?3:(ch.va||0);
             const bottomOff=va===2?-ch.h*0.42:(va===3?-ch.h*0.88:-ch.h*0.05);
             const curBottomDist=signedDist+bottomOff;
             const minClearance=S2.gap*0.75+ch.h*0.04;
-            // 文字が寸法線の上側にある（または中央付近で重なっている）場合は、下端が寸法線から minClearance 浮く位置へ押し上げる
             if(signedDist>=-oldH*0.6&&curBottomDist<minClearance){
               const shift=minClearance-curBottomDist;
               ch.p=add(ch.p,mul(tn,shift));
             }
           }
         }else if(ch.t==='solid'&&Array.isArray(ch.pts)&&ch.pts.length>=3&&Math.abs(arrowScaleRatio-1)>1e-6){
-          // 矢印の先端（二等辺三角形の頂点）を基準に拡大縮小
+          // 塗りつぶし矢印：先端頂点を基準に拡大縮小
           const pts=ch.pts;
           let tipIdx=0,bestD=Infinity;
           for(let i=0;i<pts.length;i++){
@@ -479,16 +659,25 @@ function expandInsert(e,depth){
               tipIdx=i;
             }
           }
-          const tip=pts[tipIdx];
-          xform(ch,{kind:'scale',c:tip,f:arrowScaleRatio});
-        }else if(ch.t==='line'&&Math.abs(arrowScaleRatio-1)>1e-6){
-          // 建築ティックや開いた矢印の短い線分（元の矢印サイズに近い長さの斜線）も矢印倍率で拡大縮小
-          const L=dist(ch.a,ch.b);
-          const origTxt=b.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
-          const refLen=origTxt?origTxt.h*1.6:0;
-          if(refLen>0&&L>1e-9&&L<=refLen){
-            xform(ch,{kind:'scale',c:mid(ch.a,ch.b),f:arrowScaleRatio});
+          xform(ch,{kind:'scale',c:pts[tipIdx],f:arrowScaleRatio});
+        }else if(ch.t==='pline'&&!ch.closed&&Array.isArray(ch.pts)&&ch.pts.length===3&&Math.abs(arrowScaleRatio-1)>1e-6){
+          // 開いた矢印（3頂点ポリライン）：中央の頂点（先端）を基準に拡大縮小
+          xform(ch,{kind:'scale',c:ch.pts[1],f:arrowScaleRatio});
+        }else if(ch.t==='line'&&isArrowLine(ch)&&Math.abs(arrowScaleRatio-1)>1e-6){
+          // 開いた矢印の2本の斜線・建築ティック：他の線分と共有している端点（矢印先端）を基準に拡大縮小
+          const tol=Math.max(1e-4,dist(ch.a,ch.b)*1e-3);
+          let shareA=0,shareB=0;
+          for(const other of bLines){
+            if(other===c0)continue;
+            if(dist(ch.a,other.a)<tol||dist(ch.a,other.b)<tol)shareA++;
+            if(dist(ch.b,other.a)<tol||dist(ch.b,other.b)<tol)shareB++;
           }
+          const pivot=shareA>shareB?ch.a:(shareB>shareA?ch.b:mid(ch.a,ch.b));
+          xform(ch,{kind:'scale',c:pivot,f:arrowScaleRatio});
+        }else if(ch.t==='insert'&&Math.abs(arrowScaleRatio-1)>1e-6){
+          // カスタム矢印ブロック（_OPEN30 等）
+          ch.sx=(ch.sx||1)*arrowScaleRatio;
+          ch.sy=(ch.sy||1)*arrowScaleRatio;
         }
       }
       xform(ch,{kind:'move',d:P(-b.base.x,-b.base.y)});
@@ -514,13 +703,110 @@ function dimSt(e){
   const ds=(e&&e.dimScale>0)?e.dimScale:baseDs;
   const tp=sty.dimTextPaper>0?sty.dimTextPaper:2.5;
   const ap=sty.dimArrowPaper>0?sty.dimArrowPaper:2.5;
-  const at=(e&&e.arrowType!=null)?e.arrowType:sty.arrowType;
+  const at=(e&&e.arrowType!=null)?normArrowType(e.arrowType):normArrowType(sty.arrowType);
+  const at1=(e&&e.arrowType1!=null)?normArrowType(e.arrowType1):at;
+  const at2=(e&&e.arrowType2!=null)?normArrowType(e.arrowType2):at;
   const dec=(e&&e.dimDec!=null)?e.dimDec:sty.dimDec;
-  return {ds,asz:ap*ds,th:tp*ds,exo:0.625*ds,exe:1.25*ds,gap:0.625*ds,type:at,dec,styleName:sty.name};
+  return {ds,asz:ap*ds,th:tp*ds,exo:0.625*ds,exe:1.25*ds,gap:0.625*ds,type:at,type1:at1,type2:at2,dec,styleName:sty.name};
 }
 function arrowItems(out,tip,dir,size,type){
-  if(type===1){const a=Math.atan2(dir.y,dir.x);out.push({k:'L',pts:[polar(tip,a+15*D2R,size),tip,polar(tip,a-15*D2R,size)]});}
-  else{const n=P(-dir.y,dir.x),b=add(tip,mul(dir,size));out.push({k:'F',pts:[tip,add(b,mul(n,size/6)),sub(b,mul(n,size/6))]});}
+  type=normArrowType(type);
+  if(type===19||!(size>0))return;
+  const a=Math.atan2(dir.y,dir.x);
+  const u=P(Math.cos(a),Math.sin(a)),n=P(-u.y,u.x);
+  const back=add(tip,mul(u,size));
+  const w6=size/6;
+  const circPts=(c,r,seg=24)=>{const pts=[];for(let i=0;i<=seg;i++)pts.push(polar(c,i/seg*TAU,r));return pts;};
+  switch(type){
+    case 0: // 塗り潰し矢印
+      out.push({k:'F',pts:[tip,add(back,mul(n,w6)),sub(back,mul(n,w6))]});
+      break;
+    case 2: // 空矢印
+      out.push({k:'L',pts:[tip,add(back,mul(n,w6)),sub(back,mul(n,w6))],closed:true});
+      break;
+    case 3: // 閉矢印（中線ありの三角形）
+      out.push({k:'L',pts:[tip,add(back,mul(n,w6)),sub(back,mul(n,w6))],closed:true});
+      out.push({k:'L',pts:[tip,back]});
+      break;
+    case 4: // 黒丸
+      out.push({k:'F',pts:circPts(tip,size*0.25,24)});
+      break;
+    case 5: // ティック(太)（45°斜線を太線表現として平行2線＋中心線で描画）
+    {
+      const p1=polar(tip,a+45*D2R,size*0.5),p2=polar(tip,a-135*D2R,size*0.5);
+      const pn=P(-Math.sin(a+45*D2R),Math.cos(a+45*D2R)),off=size*0.045;
+      out.push({k:'F',pts:[add(p1,mul(pn,off)),add(p2,mul(pn,off)),sub(p2,mul(pn,off)),sub(p1,mul(pn,off))]});
+      break;
+    }
+    case 6: // ティック（45°斜線）
+      out.push({k:'L',pts:[polar(tip,a+45*D2R,size*0.5),polar(tip,a-135*D2R,size*0.5)]});
+      break;
+    case 7: // 開矢印（開き角約38°、横線付き）
+      out.push({k:'L',pts:[polar(tip,a+19*D2R,size),tip,polar(tip,a-19*D2R,size)]});
+      out.push({k:'L',pts:[tip,back]});
+      break;
+    case 8: // 白丸 1（原点表示：白丸＋寸法線貫通）
+      out.push({k:'L',pts:circPts(tip,size*0.25,24)});
+      out.push({k:'L',pts:[sub(tip,mul(u,size*0.5)),add(tip,mul(u,size*0.5))]});
+      break;
+    case 9: // 白丸 2（二重丸）
+      out.push({k:'L',pts:circPts(tip,size*0.25,24)});
+      out.push({k:'L',pts:circPts(tip,size*0.125,20)});
+      break;
+    case 10: // 直角矢印（開き角90°）
+      out.push({k:'L',pts:[polar(tip,a+45*D2R,size*0.7071),tip,polar(tip,a-45*D2R,size*0.7071)]});
+      break;
+    case 1: // 30度開矢印（開き角30°）
+      out.push({k:'L',pts:[polar(tip,a+15*D2R,size),tip,polar(tip,a-15*D2R,size)]});
+      break;
+    case 11: // 小黒丸
+      out.push({k:'F',pts:circPts(tip,size*0.125,20)});
+      break;
+    case 12: // 空白丸
+      out.push({k:'L',pts:circPts(tip,size*0.25,24)});
+      break;
+    case 13: // 小空白丸
+      out.push({k:'L',pts:circPts(tip,size*0.125,20)});
+      break;
+    case 14: // 四角
+    {
+      const r=size*0.25;
+      out.push({k:'L',pts:[add(sub(tip,mul(u,r)),mul(n,r)),add(add(tip,mul(u,r)),mul(n,r)),sub(add(tip,mul(u,r)),mul(n,r)),sub(sub(tip,mul(u,r)),mul(n,r))],closed:true});
+      break;
+    }
+    case 15: // 塗り潰し四角
+    {
+      const r=size*0.25;
+      out.push({k:'F',pts:[add(sub(tip,mul(u,r)),mul(n,r)),add(add(tip,mul(u,r)),mul(n,r)),sub(add(tip,mul(u,r)),mul(n,r)),sub(sub(tip,mul(u,r)),mul(n,r))]});
+      break;
+    }
+    case 16: // 空白データム（補助線側に底辺を持つ正三角形）
+    {
+      const h=size*0.866,r=size*0.5;
+      const apex=add(tip,mul(u,h));
+      out.push({k:'L',pts:[add(tip,mul(n,r)),sub(tip,mul(n,r)),apex],closed:true});
+      break;
+    }
+    case 17: // 塗り潰しデータム
+    {
+      const h=size*0.866,r=size*0.5;
+      const apex=add(tip,mul(u,h));
+      out.push({k:'F',pts:[add(tip,mul(n,r)),sub(tip,mul(n,r)),apex]});
+      break;
+    }
+    case 18: // 波形（インテグラル記号風のS字曲線）
+    {
+      const pts=[];
+      for(let i=-6;i<=6;i++){
+        const t=i/6;
+        const along=t*size*0.35;
+        const perp=Math.sin(t*Math.PI*0.5)*size*0.28 + t*size*0.18;
+        pts.push(add(tip,add(mul(u,along),mul(n,perp))));
+      }
+      out.push({k:'L',pts});
+      break;
+    }
+  }
 }
 function readableAng(a){a=normA(a);if(a>Math.PI/2+1e-6&&a<=Math.PI*1.5+1e-6)a-=Math.PI;return a;}
 function dimInfo(e){
@@ -546,8 +832,8 @@ function dimItems(e){
   const S2=dimSt(e),I=dimInfo(e),out=[];
   for(const [p,d] of [[e.p1,I.d1],[e.p2,I.d2]]){const v=sub(d,p),L=len(v);if(L>1e-9){const dr=mul(v,1/L);if(L>S2.exo)out.push({k:'L',pts:[add(p,mul(dr,S2.exo)),add(d,mul(dr,S2.exe))]});}}
   const dl=dist(I.d1,I.d2),dir=dl>1e-9?mul(sub(I.d2,I.d1),1/dl):I.u;
-  if(dl>=S2.asz*2.2){out.push({k:'L',pts:[I.d1,I.d2]});arrowItems(out,I.d1,dir,S2.asz,S2.type);arrowItems(out,I.d2,mul(dir,-1),S2.asz,S2.type);}
-  else{const o1=sub(I.d1,mul(dir,S2.asz*2)),o2=add(I.d2,mul(dir,S2.asz*2));out.push({k:'L',pts:[o1,I.d1,I.d2,o2]});arrowItems(out,I.d1,mul(dir,-1),S2.asz,S2.type);arrowItems(out,I.d2,dir,S2.asz,S2.type);}
+  if(dl>=S2.asz*2.2){out.push({k:'L',pts:[I.d1,I.d2]});arrowItems(out,I.d1,dir,S2.asz,S2.type1);arrowItems(out,I.d2,mul(dir,-1),S2.asz,S2.type2);}
+  else{const o1=sub(I.d1,mul(dir,S2.asz*2)),o2=add(I.d2,mul(dir,S2.asz*2));out.push({k:'L',pts:[o1,I.d1,I.d2,o2]});arrowItems(out,I.d1,mul(dir,-1),S2.asz,S2.type1);arrowItems(out,I.d2,dir,S2.asz,S2.type2);}
   const ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta)),tp=dimTextPos(e),txt=dimText(e,I.val);
   if(e.tp){
     const dm=mid(I.d1,I.d2),offN=dot(sub(tp,dm),I.n),offU=dot(sub(tp,dm),I.u);
@@ -568,8 +854,8 @@ function rdimItems(e){
   if(e.tp){
     const start=e.dia?polar(e.c,a+Math.PI,e.r):pe;
     out.push({k:'L',pts:[start,pe]});
-    arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
-    if(e.dia)arrowItems(out,start,u,S2.asz,S2.type);
+    arrowItems(out,pe,mul(u,-1),S2.asz,S2.type1);
+    if(e.dia)arrowItems(out,start,u,S2.asz,S2.type2);
     const r2=e.tp.x>=pe.x?1:-1,under=P(e.tp.x,e.tp.y-S2.gap);
     out.push({k:'L',pts:[pe,P(under.x-r2*(tw/2+S2.gap),under.y),P(under.x+r2*(tw/2+S2.gap),under.y)]});
     out.push({k:'T',p:P(e.tp.x,e.tp.y),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
@@ -578,13 +864,13 @@ function rdimItems(e){
   if(dp>e.r){// 外側：円周の矢印 → 引出線 → 水平の棚
     const start=e.dia?polar(e.c,a+Math.PI,e.r):pe;
     out.push({k:'L',pts:[start,e.p,add(e.p,P(right*(tw+S2.gap*2),0))]});
-    arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
-    if(e.dia)arrowItems(out,polar(e.c,a+Math.PI,e.r),u,S2.asz,S2.type);
+    arrowItems(out,pe,mul(u,-1),S2.asz,S2.type1);
+    if(e.dia)arrowItems(out,polar(e.c,a+Math.PI,e.r),u,S2.asz,S2.type2);
     out.push({k:'T',p:add(e.p,P(right*(tw/2+S2.gap),S2.gap*0.85+S2.th*0.05)),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
   }else{// 内側：中心（直径は反対側）から円周へ
     const start=e.dia?polar(e.c,a+Math.PI,e.r):e.c;
-    out.push({k:'L',pts:[start,pe]});arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
-    if(e.dia)arrowItems(out,start,u,S2.asz,S2.type);
+    out.push({k:'L',pts:[start,pe]});arrowItems(out,pe,mul(u,-1),S2.asz,S2.type1);
+    if(e.dia)arrowItems(out,start,u,S2.asz,S2.type2);
     const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));
     out.push({k:'T',p:add(e.p,mul(tn,S2.gap*0.85+S2.th*0.05)),h:S2.th,rot:ta,s,ha:1,va:0,font:e.font});
   }
@@ -597,9 +883,9 @@ function adimItems(e){
   const arcLen=sp*e.r;
   if(arcLen>=S2.asz*2.2){out.push({k:'A',c:e.c,r:e.r,a0:e.a0,a1:e.a1});
     const p0=polar(e.c,e.a0,e.r),p1=polar(e.c,e.a1,e.r);
-    arrowItems(out,p0,P(-Math.sin(e.a0),Math.cos(e.a0)),S2.asz,S2.type);arrowItems(out,p1,P(Math.sin(e.a1),-Math.cos(e.a1)),S2.asz,S2.type);}
+    arrowItems(out,p0,P(-Math.sin(e.a0),Math.cos(e.a0)),S2.asz,S2.type1);arrowItems(out,p1,P(Math.sin(e.a1),-Math.cos(e.a1)),S2.asz,S2.type2);}
   else{const ex=S2.asz*2/Math.max(e.r,1e-9);out.push({k:'A',c:e.c,r:e.r,a0:e.a0-ex,a1:e.a1+ex});
-    arrowItems(out,polar(e.c,e.a0,e.r),P(Math.sin(e.a0),-Math.cos(e.a0)),S2.asz,S2.type);arrowItems(out,polar(e.c,e.a1,e.r),P(-Math.sin(e.a1),Math.cos(e.a1)),S2.asz,S2.type);}
+    arrowItems(out,polar(e.c,e.a0,e.r),P(Math.sin(e.a0),-Math.cos(e.a0)),S2.asz,S2.type1);arrowItems(out,polar(e.c,e.a1,e.r),P(-Math.sin(e.a1),Math.cos(e.a1)),S2.asz,S2.type2);}
   const am=e.a0+sp/2,ta0=normA(am-Math.PI/2),ta=readableAng(ta0),flip=Math.abs(normA(ta-ta0+1e-9))>1e-6;
   const tp=dimTextPos(e),txt=dimText(e,sp*R2D)+'°';
   if(e.tp){
@@ -923,11 +1209,20 @@ function frame(){
   if(winSel&&winSel.moved){const x=Math.min(winSel.sx,mouse.sx),y=Math.min(winSel.sy,mouse.sy),w=Math.abs(mouse.sx-winSel.sx),h=Math.abs(mouse.sy-winSel.sy);const crossing=mouse.sx<winSel.sx;
     g.fillStyle=crossing?'rgba(80,200,100,.15)':'rgba(70,130,230,.18)';g.fillRect(x,y,w,h);g.strokeStyle=crossing?'#60d070':'#6aa0ff';g.setLineDash(crossing?[5,4]:[]);g.strokeRect(x+.5,y+.5,w,h);g.setLineDash([]);}
   if(cs.hit)drawSnapMarker(g,cs.hit);
-  // 十字カーソル
-  const sx=Math.round(mouse.sx)+.5,sy=Math.round(mouse.sy)+.5;g.strokeStyle='rgba(225,230,235,.85)';g.lineWidth=1;g.beginPath();
+  // 十字カーソル（カーソル近傍の端点・中点・交点などは物理的に吸い寄せ、円/円弧の中心や離れた点へはジャンプさせない）
+  let curS={x:mouse.sx,y:mouse.sy};
+  if(mode==='point'&&cs.p&&!dynActive()){
+    const candS=w2s(cs.p);
+    const dPx=Math.hypot(candS.x-mouse.sx,candS.y-mouse.sy);
+    const farSnapType=cs.hit&&(cs.hit.type==='cen'||cs.hit.type==='per'||cs.hit.type==='tan');
+    if(!farSnapType&&!cs.otrack&&dPx<=18){
+      curS=candS;
+    }
+  }
+  const sx=Math.round(curS.x)+.5,sy=Math.round(curS.y)+.5;g.strokeStyle='rgba(225,230,235,.85)';g.lineWidth=1;g.beginPath();
   g.moveTo(0,sy);g.lineTo(view.W,sy);g.moveTo(sx,0);g.lineTo(sx,view.H);g.stroke();
   if(mode!=='point'){g.strokeRect(sx-5,sy-5,10,10);}
-  drawDyn(g,cs);
+  drawDyn(g,cs,curS);
   updateCoord(cs.p);
 }
 
@@ -948,7 +1243,7 @@ function findSnap(w,base){
   if(snapOverride==='none')return null;
   const ov=snapOverride;
   const activeOsm=ov?{[ov]:1}:S.osm;
-  const ap=(ov?14:10)/view.s,m=lmap(),near=[];
+  const ap=(ov?16:12)/view.s,m=lmap(),near=[];
   for(const e of doc.ents){if(!visible(e,m))continue;const b=entBBox(e);if(e.t!=='xline'&&(w.x<b.x0-ap||w.x>b.x1+ap||w.y<b.y0-ap||w.y>b.y1+ap))continue;if(distEnt(w,e)<=ap*1.5)near.push(e);if(near.length>40)break;}
   let best=null,bd=ap;const consider=(p,type,bonus,extra)=>{const d=dist(p,w)-(bonus||0);if(d<bd){bd=d;best=Object.assign({p:P(p.x,p.y),type},extra||{});}};
   for(const e of near)for(const [p,t] of snapPts(e))if(activeOsm[t])consider(p,t,ap*0.15);
@@ -1152,9 +1447,10 @@ function dynTab(back){
   const n=dynFields();if(n>1){dyn.field=(dyn.field+(back?n-1:1))%n;redraw();}}
 function dynBackspace(){if(dyn.buf[dyn.field]!==''){dyn.buf[dyn.field]=dyn.buf[dyn.field].slice(0,-1);redraw();return true;}if(dynActive()){dyn.field=dyn.buf[0]!==''?0:1;return true;}return false;}
 function dynCommit(){const cs=computeCursor();const k=dynKind();const lb=dynLabels(k);const s=lb.map((l,i)=>l+'='+(dyn.buf[i]||'(カーソル)')).join(' ');hist('  '+s);givePoint(cs.p);}
-function drawDyn(g,cs){
+function drawDyn(g,cs,curS){
   const pr=cmd?cmd.prompt():'';
-  const x=mouse.sx+18,y=mouse.sy+18;
+  const baseS=curS||{x:mouse.sx,y:mouse.sy};
+  const x=baseS.x+18,y=baseS.y+18;
   if(cmd&&S.dyn)tip(g,x,y-22,pr.length>46?pr.slice(0,46)+'…':pr);
   const k=dynKind();if(k==='None')return;
   const lb=dynLabels(k),b=cmd.base(),p=cs.p;let live;
@@ -2800,7 +3096,28 @@ function dimStyleDialog(){
   f.dimScale=numI('any',0.0001);
   f.dimTextPaper=numI('any',0.1);
   f.dimArrowPaper=numI('any',0.1);
-  f.arrowType=el('select',null,el('option',{value:0},'塗りつぶし矢印'),el('option',{value:1},'開いた矢印（開き角30°）'));
+  const arrowPv=el('canvas',{width:120,height:26,style:{display:'inline-block',verticalAlign:'middle',marginLeft:'6px',background:'#1b1f24',border:'1px solid #46505c',borderRadius:'2px'}});
+  const drawArrowPv=()=>{
+    const g=arrowPv.getContext('2d'),W=arrowPv.width,H=arrowPv.height;
+    g.clearRect(0,0,W,H);g.fillStyle='#1b1f24';g.fillRect(0,0,W,H);
+    const its=[];const tip={x:26,y:H/2},right={x:W-18,y:H/2};
+    its.push({k:'L',pts:[{x:26,y:4},{x:26,y:H-4}]});
+    its.push({k:'L',pts:[tip,right]});
+    arrowItems(its,tip,{x:1,y:0},16,normArrowType(f.arrowType.value));
+    g.strokeStyle='#7fb4ff';g.fillStyle='#7fb4ff';g.lineWidth=1.3;
+    for(const it of its){
+      if(it.k==='L'&&it.pts.length){
+        g.beginPath();g.moveTo(it.pts[0].x,H-it.pts[0].y);
+        for(let i=1;i<it.pts.length;i++)g.lineTo(it.pts[i].x,H-it.pts[i].y);
+        if(it.closed)g.closePath();g.stroke();
+      }else if(it.k==='F'&&it.pts.length){
+        g.beginPath();g.moveTo(it.pts[0].x,H-it.pts[0].y);
+        for(let i=1;i<it.pts.length;i++)g.lineTo(it.pts[i].x,H-it.pts[i].y);
+        g.closePath();g.fill();
+      }
+    }
+  };
+  f.arrowType=arrowTypeSelectEl(0,()=>{drawArrowPv();saveFields();});
   f.dimDec=el('select',null,[0,1,2,3].map(v=>el('option',{value:v},v===0?'0（整数）':String(v)+' 桁')));
   f.clearOv=el('input',{type:'checkbox',checked:true});
   const curBadge=el('div',{style:{color:'#7fb4ff',fontSize:'11.5px',marginBottom:'6px'}});
@@ -2813,7 +3130,7 @@ function dimStyleDialog(){
     f.dimScale.value=s.dimScale;
     f.dimTextPaper.value=s.dimTextPaper;
     f.dimArrowPaper.value=s.dimArrowPaper;
-    f.arrowType.value=String(s.arrowType===0?0:1);
+    f.arrowType.value=String(normArrowType(s.arrowType));drawArrowPv();
     f.dimDec.value=String(clamp(parseInt(s.dimDec)||0,0,3));
     const usedCnt=doc.ents.filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===s.name).length;
     const ovCnt=doc.ents.filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===s.name&&e.dimScale>0).length;
@@ -2930,7 +3247,7 @@ function dimStyleDialog(){
       el('div',{class:'note'},'寸法の文字・矢印の大きさ ＝ 用紙上の大きさ × この倍率。'),
       el('label',null,'文字の高さ（用紙上 mm）'),f.dimTextPaper,
       el('label',null,'矢印の大きさ（用紙上 mm）'),f.dimArrowPaper,
-      el('label',null,'矢印の種類'),f.arrowType,
+      el('label',null,'矢印の種類'),el('div',{style:{display:'flex',alignItems:'center'}},f.arrowType,arrowPv),
       el('label',null,'小数点以下の桁数'),f.dimDec,
       el('label',null,'一括連動'),el('label',null,f.clearOv,' 個別尺度の寸法もスタイル尺度に合わせる')
     ),
@@ -3115,7 +3432,7 @@ function settingsDialog(dimFocus){
   let targetStyleName=doc.curDimStyle;
   const numI=(k,step,min)=>{f[k]=el('input',{type:'number',value:st[k],step:step||'any',min:min!=null?min:'',style:{width:'110px'}});return f[k];};
   f.dimStyleSel=el('select',{style:{width:'170px'}},doc.dimStyles.map(s=>el('option',{value:s.name,selected:s.name===targetStyleName},s.name+'（×'+s.dimScale+'）')));
-  f.arrowType=el('select',null,el('option',{value:0,selected:st.arrowType===0},'塗りつぶし矢印'),el('option',{value:1,selected:st.arrowType===1},'開いた矢印（開き角30°）'));
+  f.arrowType=arrowTypeSelectEl(st.arrowType);
   f.polarInc=el('select',null,[5,10,15,22.5,30,45,90].map(v=>el('option',{value:v,selected:+st.polarInc===v},v+'°')));
   f.dimDec=el('select',null,[0,1,2,3].map(v=>el('option',{value:v,selected:st.dimDec===v},v===0?'0（整数）':String(v)+' 桁')));
   const loadStyleToForm=(styName)=>{
@@ -3125,7 +3442,7 @@ function settingsDialog(dimFocus){
     f.dimScale.value=sty.dimScale;
     f.dimTextPaper.value=sty.dimTextPaper;
     f.dimArrowPaper.value=sty.dimArrowPaper;
-    f.arrowType.value=String(sty.arrowType===0?0:1);
+    f.arrowType.value=String(normArrowType(sty.arrowType));
     f.dimDec.value=String(clamp(parseInt(sty.dimDec)||0,0,3));
   };
   f.dimStyleSel.onchange=()=>loadStyleToForm(f.dimStyleSel.value);
@@ -3561,6 +3878,32 @@ function renderPropPanel(){
         if(e.closed)R('面積',el('span',null,fmtNum(Math.abs(polyArea(e.pts)),4)));
         break;
       case 'insert':
+        if(isDimBlkInsert(e)){
+          const styAt=normArrowType(getDimStyle(e.dimStyle||doc.curDimStyle,doc).arrowType);
+          const baseAt=e.arrowType!=null?normArrowType(e.arrowType):styAt;
+          const curAt1=e.arrowType1!=null?normArrowType(e.arrowType1):baseAt;
+          const curAt2=e.arrowType2!=null?normArrowType(e.arrowType2):baseAt;
+          const atSel1=arrowTypeSelectEl(curAt1,()=>{commit(()=>{
+            const v=normArrowType(atSel1.value);
+            if(v===baseAt)delete e.arrowType1;else e.arrowType1=v;
+          });});
+          const atSel2=arrowTypeSelectEl(curAt2,()=>{commit(()=>{
+            const v=normArrowType(atSel2.value);
+            if(v===baseAt)delete e.arrowType2;else e.arrowType2=v;
+          });});
+          const swapBtn=el('button',{type:'button',class:'b',style:{minWidth:'0',height:'22px',padding:'0 8px',fontSize:'11px'},title:'矢印1と矢印2の形状を入れ替え',onclick:()=>{commit(()=>{
+            const next1=curAt2,next2=curAt1;
+            if(next1===baseAt)delete e.arrowType1;else e.arrowType1=next1;
+            if(next2===baseAt)delete e.arrowType2;else e.arrowType2=next2;
+          });}},'左右入替');
+          const resetAtBtn=el('button',{type:'button',class:'b',style:{minWidth:'0',height:'22px',padding:'0 8px',fontSize:'11px'},title:'寸法スタイルの矢印に戻す',onclick:()=>{commit(()=>{
+            delete e.arrowType;delete e.arrowType1;delete e.arrowType2;
+          });}},'標準に戻す');
+          R('矢印1（始点側）',atSel1);
+          R('矢印2（終点側）',atSel2);
+          R('矢印操作',el('div',{style:{display:'flex',gap:'4px'}},swapBtn,resetAtBtn));
+          break;
+        }
         R('ブロック名',el('span',null,e.name));
         R('挿入点 X',N('px',e.p.x,v=>{e.p=P(v,e.p.y);}));
         R('挿入点 Y',N('py',e.p.y,v=>{e.p=P(e.p.x,v);}));
@@ -3584,6 +3927,29 @@ function renderPropPanel(){
         R('接頭（前）',el('div',null,f.pre,symMini(f.pre,['φ','R','C','±','□','t='])));
         R('接尾（後）',el('div',null,f.suf,symMini(f.suf,['mm','(参考)','°','±','MAX'])));
         R('寸法値上書き',f.txt);
+        const styAt=normArrowType(getDimStyle(e.dimStyle||doc.curDimStyle,doc).arrowType);
+        const baseAt=e.arrowType!=null?normArrowType(e.arrowType):styAt;
+        const curAt1=e.arrowType1!=null?normArrowType(e.arrowType1):baseAt;
+        const curAt2=e.arrowType2!=null?normArrowType(e.arrowType2):baseAt;
+        const atSel1=arrowTypeSelectEl(curAt1,()=>{commit(()=>{
+          const v=normArrowType(atSel1.value);
+          if(v===baseAt)delete e.arrowType1;else e.arrowType1=v;
+        });});
+        const atSel2=arrowTypeSelectEl(curAt2,()=>{commit(()=>{
+          const v=normArrowType(atSel2.value);
+          if(v===baseAt)delete e.arrowType2;else e.arrowType2=v;
+        });});
+        const swapBtn=el('button',{type:'button',class:'b',style:{minWidth:'0',height:'22px',padding:'0 8px',fontSize:'11px'},title:'矢印1と矢印2の形状を入れ替え',onclick:()=>{commit(()=>{
+          const next1=curAt2,next2=curAt1;
+          if(next1===baseAt)delete e.arrowType1;else e.arrowType1=next1;
+          if(next2===baseAt)delete e.arrowType2;else e.arrowType2=next2;
+        });}},'左右入替');
+        const resetAtBtn=el('button',{type:'button',class:'b',style:{minWidth:'0',height:'22px',padding:'0 8px',fontSize:'11px'},title:'寸法スタイルの矢印に戻す',onclick:()=>{commit(()=>{
+          delete e.arrowType;delete e.arrowType1;delete e.arrowType2;
+        });}},'標準に戻す');
+        R('矢印1（始点側）',atSel1);
+        R('矢印2（終点側）',atSel2);
+        R('矢印操作',el('div',{style:{display:'flex',gap:'4px'}},swapBtn,resetAtBtn));
         if(e.t==='dim')R('計測値',el('span',null,fmtNum(dimInfo(e).val,4)));
         if(e.tp)R('寸法値位置',el('button',{class:'b',style:{height:'22px',fontSize:'11px'},onclick:()=>resetDimTextPos([e])},'元の位置にリセット'));
         break;}
@@ -3693,6 +4059,8 @@ function dxfBuild(ents,blocks,st0){
   w(999,'KARUCAD_DIMSTYLES|'+encodeURIComponent(JSON.stringify({cur:doc.curDimStyle,list:doc.dimStyles})));
   const dsOvIdx=[];ents.forEach((e,idx)=>{if(e.dimScale>0)dsOvIdx.push(idx+':'+e.dimScale);});
   if(dsOvIdx.length)w(999,'KARUCAD_DIMSCALE_OV|'+dsOvIdx.join(','));
+  const atOvIdx=[];ents.forEach((e,idx)=>{if(e.arrowType!=null||e.arrowType1!=null||e.arrowType2!=null)atOvIdx.push(idx+':'+(e.arrowType!=null?e.arrowType:'')+':'+(e.arrowType1!=null?e.arrowType1:'')+':'+(e.arrowType2!=null?e.arrowType2:''));});
+  if(atOvIdx.length)w(999,'KARUCAD_ARROW_OV|'+atOvIdx.join(','));
   w(0,'SECTION');w(2,'HEADER');
   const hv=(n,c,v)=>{w(9,n);w(c,v);};
   hv('$ACADVER',1,'AC1009');hv('$DWGCODEPAGE',3,'ANSI_932');
@@ -3841,7 +4209,7 @@ function dxfLoad(text){
   let hasStyle=false;
   for(const c of comments){const a=c.split('|');
     if(a[0]==='KARUCAD_LAYER'&&a.length>=4){const l=layers.find(x=>x.name===a[1]);if(l){l.weight=clampW(parseFloat(a[2]));if(a[3].trim()==='0')l.plot=false;}}
-    else if(a[0]==='KARUCAD_STYLE'&&a.length>=4){hasStyle=true;if(+a[1]>0)st.scaleN=+a[1];if(+a[2]>0)st.dimTextPaper=+a[2];st.arrowType=a[3].trim()==='1'?1:0;}
+    else if(a[0]==='KARUCAD_STYLE'&&a.length>=4){hasStyle=true;if(+a[1]>0)st.scaleN=+a[1];if(+a[2]>0)st.dimTextPaper=+a[2];st.arrowType=normArrowType(a[3].trim());}
     else if(a[0]==='KARUCAD_WEB'&&a.length>=7){if(+a[1]>0)st.dimScale=+a[1];if(+a[2]>0)st.dimArrowPaper=+a[2];st.dimDec=clamp(parseInt(a[3])||0,0,3);if(+a[4]>0)st.gridSp=+a[4];if(+a[5]>0)st.polarInc=+a[5];if(+a[6]>0)st.textPaper=+a[6];
       if(+a[7]>0)st.ltScale=+a[7];if(a.length>9)st.dimLayer=a[9];if(a.length>10)st.centerLayer=a[10];if(+a[11]>1)st.zoomFactor=+a[11];if(a.length>12&&a[12])st.fontName=a[12];}
     else if(a[0]==='KARUCAD_FONT'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),fn=decodeURIComponent(pair.slice(sep+1));if(out[ii]&&fn)out[ii].font=fn;}}}}
@@ -3852,7 +4220,8 @@ function dxfLoad(text){
   let curDStyle=dxfDimStyles[0].name;
   for(const c of comments){const a=c.split('|');
     if(a[0]==='KARUCAD_DIMSTYLES'&&a[1]){try{const p=JSON.parse(decodeURIComponent(a[1]));if(Array.isArray(p.list)&&p.list.length)dxfDimStyles=p.list.map(x=>newDimStyle(x.name,x));if(p.cur)curDStyle=p.cur;}catch(_){}}
-    else if(a[0]==='KARUCAD_DIMSCALE_OV'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),sc=+pair.slice(sep+1);if(out[ii]&&sc>0)out[ii].dimScale=sc;}}}}
+    else if(a[0]==='KARUCAD_DIMSCALE_OV'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),sc=+pair.slice(sep+1);if(out[ii]&&sc>0)out[ii].dimScale=sc;}}}
+    else if(a[0]==='KARUCAD_ARROW_OV'&&a[1]){for(const item of a[1].split(',')){const p=item.split(':');const ii=+p[0];if(out[ii]){if(p[1]!=='')out[ii].arrowType=normArrowType(p[1]);if(p[2]!=='')out[ii].arrowType1=normArrowType(p[2]);if(p[3]!=='')out[ii].arrowType2=normArrowType(p[3]);}}}}
   for(const s of dxfDimStyles){if(!(s.dimScale>0))s.dimScale=st.dimScale||100;if(!(s.dimTextPaper>0))s.dimTextPaper=st.dimTextPaper||2.5;if(!(s.dimArrowPaper>0))s.dimArrowPaper=st.dimArrowPaper||2.5;}
   for(const e of out){if(e.dimStyle&&!dxfDimStyles.some(x=>x.name===e.dimStyle))dxfDimStyles.push(newDimStyle(e.dimStyle,{dimScale:st.dimScale,dimTextPaper:st.dimTextPaper,dimArrowPaper:st.dimArrowPaper,arrowType:st.arrowType,dimDec:st.dimDec}));}
   return {ents:out,blocks,layers,st,dimStyles:dxfDimStyles,curDimStyle:curDStyle,stats,nextGrp:maxGrp+1};
