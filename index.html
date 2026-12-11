@@ -38,6 +38,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b1f24;color:#d8dde3;
 .rb.on{background:#2f4f7a;border-color:#4c79b5}
 .rb svg{width:26px;height:26px;margin-bottom:3px;flex:none}
 .rb.sm{width:48px}
+.rb.wide{width:76px}
 .smallgrid{display:grid;grid-template-rows:repeat(3,22px);grid-auto-flow:column;gap:1px 2px;margin:2px 2px 0}
 .rbs{display:flex;align-items:center;gap:4px;height:22px;padding:0 6px 0 3px;border:1px solid transparent;background:none;color:#d8dde3;font-size:11.5px;cursor:pointer;border-radius:3px;white-space:nowrap;font-family:inherit}
 .rbs svg{width:16px;height:16px;flex:none}
@@ -52,7 +53,17 @@ textarea.ta{width:100%;height:160px;background:#1b1f24;border:1px solid #46505c;
 .parts .cats{width:170px;display:flex;flex-direction:column;gap:2px;overflow:auto}
 .parts .cat{padding:8px 10px;border-radius:3px;cursor:pointer;border:1px solid transparent}
 .parts .cat:hover{background:#353c46}.parts .cat.on{background:#2f4f7a;border-color:#4c79b5;color:#fff}
-.parts .items{width:250px;overflow:auto;display:grid;grid-template-columns:repeat(3,78px);gap:4px;align-content:start}
+.parts .mid{width:270px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.parts .makerBox{background:#22272e;border:1px solid #4c79b5;border-radius:4px;padding:7px 8px;display:none;flex-direction:column;gap:5px}
+.parts .makerBox.on{display:flex}
+.parts .makerHdr{font-size:11px;font-weight:bold;color:#7fb4ff;display:flex;align-items:center;justify-content:space-between}
+.parts .makerTabs{display:flex;flex-wrap:wrap;gap:4px}
+.parts .mkBtn{flex:1 1 auto;min-width:72px;padding:5px 8px;background:#1b1f24;border:1px solid #46505c;border-radius:3px;color:#d8dde3;cursor:pointer;font:inherit;font-size:11.5px;text-align:center}
+.parts .mkBtn:hover{background:#353c46;border-color:#6d8bb5}
+.parts .mkBtn.on{background:#2c5fa8;border-color:#7fb4ff;color:#fff;font-weight:bold}
+.parts .itemsHdr{font-size:11px;color:#aab4be;display:none}
+.parts .itemsHdr.on{display:block}
+.parts .items{width:100%;flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,84px);gap:4px;align-content:start}
 .parts .it{border:1px solid #3a414b;border-radius:3px;cursor:pointer;text-align:center;font-size:10.5px;padding:2px;background:#22272e;line-height:1.2}
 .parts .it canvas{display:block;margin:0 auto 2px;background:#1b1f24}
 .parts .it.on{border-color:#4c79b5;background:#2f4f7a;color:#fff}
@@ -183,8 +194,28 @@ table.lt input[type=text]{width:150px}
    ・外部ライブラリなし、ネットワーク通信なし（CSPで禁止）
    ・ファイルの読み書きはユーザーが選んだファイルのみ
    ===================================================================== */
-const REV = 48;
-const FONT = '"MS Gothic","Yu Gothic","Meiryo",sans-serif';
+const REV = 56;
+const FONT_LIST = [
+  {id:'MS Gothic',label:'ＭＳ ゴシック（CAD標準）',css:'"MS Gothic","Yu Gothic","Meiryo",monospace'},
+  {id:'MS Mincho',label:'ＭＳ 明朝',css:'"MS Mincho","Yu Mincho","Hiragino Mincho ProN",serif'},
+  {id:'Yu Gothic',label:'游ゴシック',css:'"Yu Gothic","YuGothic","Meiryo",sans-serif'},
+  {id:'Yu Mincho',label:'游明朝',css:'"Yu Mincho","YuMincho","MS Mincho",serif'},
+  {id:'Meiryo',label:'メイリオ',css:'"Meiryo","Yu Gothic",sans-serif'},
+  {id:'BIZ UDGothic',label:'BIZ UDゴシック（図面・工業向け）',css:'"BIZ UDGothic","MS Gothic","Meiryo",sans-serif'},
+  {id:'Arial',label:'Arial / Helvetica（欧文ゴシック）',css:'Arial,Helvetica,"Yu Gothic",sans-serif'},
+  {id:'Times New Roman',label:'Times New Roman（欧文明朝）',css:'"Times New Roman",Times,"MS Mincho",serif'},
+  {id:'Consolas',label:'Consolas / Courier（等幅英数字）',css:'Consolas,"Courier New","MS Gothic",monospace'}
+];
+const FONT = FONT_LIST[0].css;
+function resolveFontCss(fn){
+  const k=(fn&&fn!=='BYSTYLE')?fn:(doc&&doc.st&&doc.st.fontName)||'MS Gothic';
+  const hit=FONT_LIST.find(x=>x.id===k);
+  return hit?hit.css:(k?('"'+String(k).replace(/"/g,'')+'",'+FONT):FONT);
+}
+function entFontName(e){
+  if(e&&e.font)return e.font;
+  return (doc&&doc.st&&doc.st.fontName)||'MS Gothic';
+}
 const BG = '#1f242b';
 
 /* ---------------- 幾何 ---------------- */
@@ -266,9 +297,53 @@ const LTYPES={
 const LT_NAMES=Object.keys(LTYPES);
 const ACI_STD_WEIGHT={1:0.1,2:0.4,3:0.05,4:0.15,5:0.1,6:0.5,7:0.3};
 function newLayer(name,o){const base={name,color:7,on:true,lock:false,plot:true,weight:0.3,lt:'CONTINUOUS'};const res=Object.assign(base,o||{});if(ACI_STD_WEIGHT[res.color]!=null)res.weight=ACI_STD_WEIGHT[res.color];return res;}
-function newSt(){return {scaleN:100,dimScale:100,dimTextPaper:2.5,dimArrowPaper:2.5,arrowType:0,dimDec:0,gridSp:10,polarInc:45,textPaper:2.5,
+function newDimStyle(name,o){
+  const base={name:name||'Standard',dimScale:100,dimTextPaper:2.5,dimArrowPaper:2.5,arrowType:1,dimDec:0};
+  return Object.assign(base,o||{});
+}
+function defaultDimStylesFromSt(st){
+  return [newDimStyle('Standard',{
+    dimScale:st.dimScale>0?st.dimScale:100,
+    dimTextPaper:st.dimTextPaper>0?st.dimTextPaper:2.5,
+    dimArrowPaper:st.dimArrowPaper>0?st.dimArrowPaper:2.5,
+    arrowType:st.arrowType===0?0:1,
+    dimDec:clamp(parseInt(st.dimDec)||0,0,3)
+  })];
+}
+function ensureDocDimStyles(d){
+  d=d||doc;
+  if(!d.st)d.st=newSt();
+  if(!Array.isArray(d.dimStyles)||!d.dimStyles.length){
+    d.dimStyles=defaultDimStylesFromSt(d.st);
+  }
+  if(!d.curDimStyle||!d.dimStyles.some(x=>x.name===d.curDimStyle)){
+    d.curDimStyle=d.dimStyles[0].name;
+  }
+  syncStWithCurDimStyle(d);
+}
+function getDimStyle(name,d){
+  d=d||doc;
+  if(!Array.isArray(d.dimStyles)||!d.dimStyles.length)ensureDocDimStyles(d);
+  if(name){
+    const hit=d.dimStyles.find(x=>x.name===name);
+    if(hit)return hit;
+  }
+  return d.dimStyles.find(x=>x.name===d.curDimStyle)||d.dimStyles[0];
+}
+function syncStWithCurDimStyle(d){
+  d=d||doc;
+  if(!Array.isArray(d.dimStyles)||!d.dimStyles.length)return;
+  const cur=d.dimStyles.find(x=>x.name===d.curDimStyle)||d.dimStyles[0];
+  d.curDimStyle=cur.name;
+  d.st.dimScale=cur.dimScale;
+  d.st.dimTextPaper=cur.dimTextPaper;
+  d.st.dimArrowPaper=cur.dimArrowPaper;
+  d.st.arrowType=cur.arrowType;
+  d.st.dimDec=cur.dimDec;
+}
+function newSt(){return {scaleN:100,dimScale:100,dimTextPaper:2.5,dimArrowPaper:2.5,arrowType:1,dimDec:0,gridSp:10,polarInc:45,textPaper:2.5,fontName:'MS Gothic',
   ltScale:1,centerExe:10,dimLayer:'',centerLayer:'',zoomFactor:1.2,curColor:null,curLt:null};}
-function newDoc(){return {ents:[],blocks:{},layers:[newLayer('0')],cur:'0',st:newSt(),name:'無題',handle:null,dirty:false,nextGrp:1,
+function newDoc(){const st=newSt();return {ents:[],blocks:{},layers:[newLayer('0')],cur:'0',st,dimStyles:defaultDimStylesFromSt(st),curDimStyle:'Standard',name:'無題',handle:null,dirty:false,nextGrp:1,
   undoStack:[],redoStack:[],view:{cx:210,cy:148,s:2},viewHist:[],viewInit:false,lastDim:null,layIsoBackup:null};}
 let doc=newDoc();
 const docs=[doc];
@@ -307,8 +382,8 @@ function normalizeSelGroups(){
   const m=lmap();
   for(const e of doc.ents)if(e.grp&&grps.has(e.grp)&&editable(e,m))sel.add(e);
 }
-function snapshot(){return JSON.stringify({ents:doc.ents,blocks:doc.blocks,layers:doc.layers,cur:doc.cur,st:doc.st,nextGrp:doc.nextGrp||1});}
-function restore(s){const o=JSON.parse(s);doc.ents=o.ents;doc.blocks=o.blocks||{};doc.layers=o.layers;doc.cur=o.cur;doc.st=Object.assign(newSt(),o.st);doc.nextGrp=o.nextGrp||1;sel.clear();blockVer++;}
+function snapshot(){ensureDocDimStyles(doc);return JSON.stringify({ents:doc.ents,blocks:doc.blocks,layers:doc.layers,cur:doc.cur,st:doc.st,dimStyles:doc.dimStyles,curDimStyle:doc.curDimStyle,nextGrp:doc.nextGrp||1});}
+function restore(s){const o=JSON.parse(s);doc.ents=o.ents;doc.blocks=o.blocks||{};doc.layers=o.layers;doc.cur=o.cur;doc.st=Object.assign(newSt(),o.st);doc.dimStyles=Array.isArray(o.dimStyles)&&o.dimStyles.length?o.dimStyles:defaultDimStylesFromSt(doc.st);doc.curDimStyle=o.curDimStyle||doc.dimStyles[0].name;syncStWithCurDimStyle(doc);doc.nextGrp=o.nextGrp||1;sel.clear();blockVer++;}
 function pushUndo(){undoStack.push(snapshot());if(undoStack.length>120)undoStack.shift();redoStack.length=0;}
 function undo(){if(!undoStack.length){hist('元に戻す操作はありません');return;}redoStack.push(snapshot());restore(undoStack.pop());hist('元に戻しました');changed();refreshLayerUI();}
 function redo(){if(!redoStack.length){hist('やり直す操作はありません');return;}undoStack.push(snapshot());restore(redoStack.pop());hist('やり直しました');changed();refreshLayerUI();}
@@ -349,10 +424,19 @@ function flatEnts(e){return e.t==='insert'?expandInsert(e):[e];}
 function usedBlocks(){const used=new Set();const visit=(list,d)=>{if(d>10)return;for(const e of list)if(e.t==='insert'&&!used.has(e.name)){used.add(e.name);const b=doc.blocks[e.name];if(b)visit(b.ents,d+1);}};visit(doc.ents,0);return used;}
 /* ---------------- 図形の表示要素 ---------------- */
 const mctx=document.createElement('canvas').getContext('2d');
-function textW(s,h,wf){mctx.font='100px '+FONT;return mctx.measureText(s).width/100*(h/0.75)*(wf&&wf>0?wf:1);}
+function textW(s,h,wf,fn){mctx.font='100px '+resolveFontCss(fn);return mctx.measureText(s).width/100*(h/0.75)*(wf&&wf>0?wf:1);}
 function fmtNum(v,dec){let s=(Math.round(v*Math.pow(10,dec))/Math.pow(10,dec)).toFixed(dec);if(s==='-0'||/^-0\.0*$/.test(s))s=s.slice(1);return s;}
 const BIG=1e7;
-function dimSt(){const st=doc.st,ds=st.dimScale>0?st.dimScale:1;return {ds,asz:st.dimArrowPaper*ds,th:st.dimTextPaper*ds,exo:0.625*ds,exe:1.25*ds,gap:0.625*ds,type:st.arrowType};}
+function dimSt(e){
+  const sty=getDimStyle(e&&e.dimStyle,doc);
+  const baseDs=sty.dimScale>0?sty.dimScale:(doc.st.dimScale>0?doc.st.dimScale:1);
+  const ds=(e&&e.dimScale>0)?e.dimScale:baseDs;
+  const tp=sty.dimTextPaper>0?sty.dimTextPaper:2.5;
+  const ap=sty.dimArrowPaper>0?sty.dimArrowPaper:2.5;
+  const at=(e&&e.arrowType!=null)?e.arrowType:sty.arrowType;
+  const dec=(e&&e.dimDec!=null)?e.dimDec:sty.dimDec;
+  return {ds,asz:ap*ds,th:tp*ds,exo:0.625*ds,exe:1.25*ds,gap:0.625*ds,type:at,dec,styleName:sty.name};
+}
 function arrowItems(out,tip,dir,size,type){
   if(type===1){const a=Math.atan2(dir.y,dir.x);out.push({k:'L',pts:[polar(tip,a+15*D2R,size),tip,polar(tip,a-15*D2R,size)]});}
   else{const n=P(-dir.y,dir.x),b=add(tip,mul(dir,size));out.push({k:'F',pts:[tip,add(b,mul(n,size/6)),sub(b,mul(n,size/6))]});}
@@ -364,40 +448,70 @@ function dimInfo(e){
   const d1=add(e.p1,mul(n,dot(sub(e.p3,e.p1),n))),d2=add(e.p2,mul(n,dot(sub(e.p3,e.p2),n)));
   return {ang,u,n,d1,d2,val:Math.abs(dot(sub(e.p2,e.p1),u))};
 }
-function dimText(e,val,prefix){const v=(prefix||'')+fmtNum(val,doc.st.dimDec);if(e.txt&&e.txt!=='')return e.txt.indexOf('<>')>=0?e.txt.replace('<>',v):e.txt;return v;}
+function dimRawText(e){const pre=e.pre||'',suf=e.suf||'';if(e.txt&&e.txt!=='')return e.txt.indexOf('<>')>=0?e.txt:(pre+e.txt+suf);if(pre||suf)return pre+'<>'+suf;return '';}
+function dimText(e,val,prefix){const dec=dimSt(e).dec;const v=(prefix||'')+fmtNum(val,dec);const pre=e.pre||'',suf=e.suf||'';if(e.txt&&e.txt!=='')return e.txt.indexOf('<>')>=0?e.txt.replace('<>',v):(pre+e.txt+suf);return pre+v+suf;}
+function dimDefaultTextPos(e){
+  const S2=dimSt(e);
+  if(e.t==='dim'){const I=dimInfo(e),ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta));return add(mid(I.d1,I.d2),mul(tn,S2.th*0.35));}
+  if(e.t==='rdim'){const a=dist(e.c,e.p)>1e-12?angOf(e.c,e.p):0,u=P(Math.cos(a),Math.sin(a)),s=dimText(e,e.dia?2*e.r:e.r,e.dia?'φ':'R'),tw=textW(s,S2.th,1,e.font),dp=dist(e.c,e.p),right=u.x>=0?1:-1;
+    if(dp>e.r)return add(e.p,P(right*(tw/2+S2.gap),S2.gap));
+    const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));return add(e.p,mul(tn,S2.th*0.35));}
+  if(e.t==='adim'){const sp=arcSpan(e.a0,e.a1),am=e.a0+sp/2,ta0=normA(am-Math.PI/2),ta=readableAng(ta0),flip=Math.abs(normA(ta-ta0+1e-9))>1e-6;
+    return polar(e.c,am,e.r+S2.th*(flip?1.35:0.35));}
+  return P(0,0);
+}
+function dimTextPos(e){return e.tp?P(e.tp.x,e.tp.y):dimDefaultTextPos(e);}
 function dimItems(e){
-  const S2=dimSt(),I=dimInfo(e),out=[];
+  const S2=dimSt(e),I=dimInfo(e),out=[];
   for(const [p,d] of [[e.p1,I.d1],[e.p2,I.d2]]){const v=sub(d,p),L=len(v);if(L>1e-9){const dr=mul(v,1/L);if(L>S2.exo)out.push({k:'L',pts:[add(p,mul(dr,S2.exo)),add(d,mul(dr,S2.exe))]});}}
   const dl=dist(I.d1,I.d2),dir=dl>1e-9?mul(sub(I.d2,I.d1),1/dl):I.u;
   if(dl>=S2.asz*2.2){out.push({k:'L',pts:[I.d1,I.d2]});arrowItems(out,I.d1,dir,S2.asz,S2.type);arrowItems(out,I.d2,mul(dir,-1),S2.asz,S2.type);}
   else{const o1=sub(I.d1,mul(dir,S2.asz*2)),o2=add(I.d2,mul(dir,S2.asz*2));out.push({k:'L',pts:[o1,I.d1,I.d2,o2]});arrowItems(out,I.d1,mul(dir,-1),S2.asz,S2.type);arrowItems(out,I.d2,dir,S2.asz,S2.type);}
-  const ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta));
-  out.push({k:'T',p:add(mid(I.d1,I.d2),mul(tn,S2.th*0.35)),h:S2.th,rot:ta,s:dimText(e,I.val),ha:1,va:0});
+  const ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta)),tp=dimTextPos(e),txt=dimText(e,I.val);
+  if(e.tp){
+    const dm=mid(I.d1,I.d2),offN=dot(sub(tp,dm),I.n),offU=dot(sub(tp,dm),I.u);
+    if(Math.abs(offN)>S2.th*1.35||Math.abs(offU)>dl*0.5+textW(txt,S2.th,1,e.font)*0.6){
+      const proj=add(dm,mul(I.u,clamp(offU,-dl*0.5,dl*0.5))),tw=textW(txt,S2.th,1,e.font),uDir=P(Math.cos(ta),Math.sin(ta));
+      const side=dot(sub(tp,proj),uDir)>=0?1:-1,under=sub(tp,mul(tn,S2.gap));
+      out.push({k:'L',pts:[proj,sub(under,mul(uDir,side*(tw/2+S2.gap))),add(under,mul(uDir,side*(tw/2+S2.gap)))]});
+    }
+  }
+  out.push({k:'T',p:tp,h:S2.th,rot:ta,s:txt,ha:1,va:0,font:e.font});
   return out;
 }
 /* 半径・直径寸法：c 中心、r 半径、p 寸法線（文字）の位置 */
 function rdimItems(e){
-  const S2=dimSt(),out=[];const a=dist(e.c,e.p)>1e-12?angOf(e.c,e.p):0,u=P(Math.cos(a),Math.sin(a));
-  const s=dimText(e,e.dia?2*e.r:e.r,e.dia?'φ':'R'),tw=textW(s,S2.th),pe=polar(e.c,a,e.r),dp=dist(e.c,e.p);
+  const S2=dimSt(e),out=[];const a=dist(e.c,e.p)>1e-12?angOf(e.c,e.p):0,u=P(Math.cos(a),Math.sin(a));
+  const s=dimText(e,e.dia?2*e.r:e.r,e.dia?'φ':'R'),tw=textW(s,S2.th,1,e.font),pe=polar(e.c,a,e.r),dp=dist(e.c,e.p);
   const right=u.x>=0?1:-1;
+  if(e.tp){
+    const start=e.dia?polar(e.c,a+Math.PI,e.r):pe;
+    out.push({k:'L',pts:[start,pe]});
+    arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
+    if(e.dia)arrowItems(out,start,u,S2.asz,S2.type);
+    const r2=e.tp.x>=pe.x?1:-1,under=P(e.tp.x,e.tp.y-S2.gap);
+    out.push({k:'L',pts:[pe,P(under.x-r2*(tw/2+S2.gap),under.y),P(under.x+r2*(tw/2+S2.gap),under.y)]});
+    out.push({k:'T',p:P(e.tp.x,e.tp.y),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
+    return out;
+  }
   if(dp>e.r){// 外側：円周の矢印 → 引出線 → 水平の棚
     const start=e.dia?polar(e.c,a+Math.PI,e.r):pe;
     out.push({k:'L',pts:[start,e.p,add(e.p,P(right*(tw+S2.gap*2),0))]});
     arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
     if(e.dia)arrowItems(out,polar(e.c,a+Math.PI,e.r),u,S2.asz,S2.type);
-    out.push({k:'T',p:add(e.p,P(right*(tw/2+S2.gap),S2.gap)),h:S2.th,rot:0,s,ha:1,va:0});
+    out.push({k:'T',p:add(e.p,P(right*(tw/2+S2.gap),S2.gap)),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
   }else{// 内側：中心（直径は反対側）から円周へ
     const start=e.dia?polar(e.c,a+Math.PI,e.r):e.c;
     out.push({k:'L',pts:[start,pe]});arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
     if(e.dia)arrowItems(out,start,u,S2.asz,S2.type);
     const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));
-    out.push({k:'T',p:add(e.p,mul(tn,S2.th*0.35)),h:S2.th,rot:ta,s,ha:1,va:0});
+    out.push({k:'T',p:add(e.p,mul(tn,S2.th*0.35)),h:S2.th,rot:ta,s,ha:1,va:0,font:e.font});
   }
   return out;
 }
 /* 角度寸法：c 頂点、a0→a1（反時計回り）、r 円弧の半径、d0/d1 各線の頂点からの到達距離 */
 function adimItems(e){
-  const S2=dimSt(),out=[],sp=arcSpan(e.a0,e.a1);
+  const S2=dimSt(e),out=[],sp=arcSpan(e.a0,e.a1);
   for(const [a,d] of [[e.a0,e.d0||0],[e.a1,e.d1||0]]){if(e.r>d+S2.exo)out.push({k:'L',pts:[polar(e.c,a,d+S2.exo),polar(e.c,a,e.r+S2.exe)]});else if(e.r<d-S2.exo)out.push({k:'L',pts:[polar(e.c,a,e.r-S2.exe),polar(e.c,a,d-S2.exo)]});}
   const arcLen=sp*e.r;
   if(arcLen>=S2.asz*2.2){out.push({k:'A',c:e.c,r:e.r,a0:e.a0,a1:e.a1});
@@ -406,12 +520,21 @@ function adimItems(e){
   else{const ex=S2.asz*2/Math.max(e.r,1e-9);out.push({k:'A',c:e.c,r:e.r,a0:e.a0-ex,a1:e.a1+ex});
     arrowItems(out,polar(e.c,e.a0,e.r),P(Math.sin(e.a0),-Math.cos(e.a0)),S2.asz,S2.type);arrowItems(out,polar(e.c,e.a1,e.r),P(-Math.sin(e.a1),Math.cos(e.a1)),S2.asz,S2.type);}
   const am=e.a0+sp/2,ta0=normA(am-Math.PI/2),ta=readableAng(ta0),flip=Math.abs(normA(ta-ta0+1e-9))>1e-6;
-  out.push({k:'T',p:polar(e.c,am,e.r+S2.th*(flip?1.35:0.35)),h:S2.th,rot:ta,s:dimText(e,sp*R2D)+'°',ha:1,va:0});
+  const tp=dimTextPos(e),txt=dimText(e,sp*R2D)+'°';
+  if(e.tp){
+    const ap=polar(e.c,am,e.r);
+    if(dist(tp,ap)>S2.th*1.6){
+      const tw=textW(txt,S2.th,1,e.font),uDir=P(Math.cos(ta),Math.sin(ta)),tn=P(-Math.sin(ta),Math.cos(ta)),under=sub(tp,mul(tn,S2.gap));
+      const side=dot(sub(tp,ap),uDir)>=0?1:-1;
+      out.push({k:'L',pts:[ap,sub(under,mul(uDir,side*(tw/2+S2.gap))),add(under,mul(uDir,side*(tw/2+S2.gap)))]});
+    }
+  }
+  out.push({k:'T',p:tp,h:S2.th,rot:ta,s:txt,ha:1,va:0,font:e.font});
   return out;
 }
-function leaderItems(e){const S2=dimSt(),out=[];if(e.pts.length<2)return out;out.push({k:'L',pts:e.pts});arrowItems(out,e.pts[0],unit(sub(e.pts[1],e.pts[0])),S2.asz,S2.type);return out;}
+function leaderItems(e){const S2=dimSt(e),out=[];if(e.pts.length<2)return out;out.push({k:'L',pts:e.pts});arrowItems(out,e.pts[0],unit(sub(e.pts[1],e.pts[0])),S2.asz,S2.type);return out;}
 function mtextLines(e){const ls=String(e.s).split('\n'),h=e.h,wf=(e.wf&&e.wf>0)?e.wf:1,out=[];const col=((e.att||1)-1)%3,row=Math.floor(((e.att||1)-1)/3),T=(ls.length-1)*h*1.6667+h,top=row===0?0:(row===1?T/2:T);
-  ls.forEach((ln,k)=>{out.push({k:'T',p:add(e.p,rotP(P(0,top-k*h*1.6667),P(0,0),e.rot||0)),h,wf,rot:e.rot||0,s:ln,ha:col,va:3});});return out;}
+  ls.forEach((ln,k)=>{out.push({k:'T',p:add(e.p,rotP(P(0,top-k*h*1.6667),P(0,0),e.rot||0)),h,wf,rot:e.rot||0,s:ln,ha:col,va:3,font:e.font});});return out;}
 /* ハッチング */
 const HPAT={SOLID:null,ANSI31:[[45,3.175]],ANSI37:[[45,3.175],[135,3.175]],NET:[[0,3.175],[90,3.175]],LINE:[[0,3.175]],ANSI32:[[45,9.525],[45,9.525,1.27]]};
 const HPAT_JP={SOLID:'塗りつぶし',ANSI31:'斜線（45°）',ANSI37:'網目（45°×135°）',NET:'格子（0°×90°）',LINE:'横線',ANSI32:'二重斜線'};
@@ -432,7 +555,7 @@ function drawList(e){
     case 'pline':return [{k:'L',pts:e.pts,closed:!!e.closed}];
     case 'circle':return [{k:'C',c:e.c,r:e.r}];
     case 'arc':return [{k:'A',c:e.c,r:e.r,a0:e.a0,a1:e.a1}];
-    case 'text':return [{k:'T',p:e.p,h:e.h,wf:(e.wf&&e.wf>0)?e.wf:1,rot:e.rot||0,s:e.s,ha:e.ha||0,va:e.va||0}];
+    case 'text':return [{k:'T',p:e.p,h:e.h,wf:(e.wf&&e.wf>0)?e.wf:1,rot:e.rot||0,s:e.s,ha:e.ha||0,va:e.va||0,font:e.font}];
     case 'mtext':return mtextLines(e);
     case 'dim':return dimItems(e);
     case 'rdim':return rdimItems(e);
@@ -447,7 +570,7 @@ function drawList(e){
   return [];
 }
 function textCorners(it){
-  const w=textW(it.s,it.h,it.wf),h=it.h;const x0=-w*(it.ha||0)/2;let y0=-0.2*h,y1=h;
+  const w=textW(it.s,it.h,it.wf,it.font),h=it.h;const x0=-w*(it.ha||0)/2;let y0=-0.2*h,y1=h;
   if(it.va===2){y0=-h/2;y1=h/2;}else if(it.va===3){y0=-h;y1=0;}
   return [P(x0,y0),P(x0+w,y0),P(x0+w,y1),P(x0,y1)].map(q=>add(it.p,rotP(q,P(0,0),it.rot||0)));
 }
@@ -544,10 +667,10 @@ function xform(e,op){
     case 'xline':{const q=mp(add(e.p,P(Math.cos(e.a),Math.sin(e.a))));e.p=mp(e.p);e.a=angOf(e.p,q);break;}
     case 'circle':e.c=mp(e.c);e.r*=f;break;
     case 'arc':e.c=mp(e.c);e.r*=f;arcAng();break;
-    case 'adim':e.c=mp(e.c);e.r*=f;if(e.d0!=null)e.d0*=f;if(e.d1!=null)e.d1*=f;arcAng();break;
-    case 'rdim':e.c=mp(e.c);e.p=mp(e.p);e.r*=f;break;
+    case 'adim':e.c=mp(e.c);if(e.tp)e.tp=mp(e.tp);e.r*=f;if(e.d0!=null)e.d0*=f;if(e.d1!=null)e.d1*=f;arcAng();break;
+    case 'rdim':e.c=mp(e.c);e.p=mp(e.p);if(e.tp)e.tp=mp(e.tp);e.r*=f;break;
     case 'text':case 'mtext':e.p=mp(e.p);if(op.kind==='rot')e.rot=(e.rot||0)+op.a;if(op.kind==='scale')e.h*=f;if(op.kind==='sxy'){const ay=Math.abs(op.sy);e.h*=ay;if(ay>1e-12&&Math.abs(Math.abs(op.sx)-ay)>1e-9)e.wf=((e.wf||1)*Math.abs(op.sx)/ay);}if(e.w)e.w*=f;break;
-    case 'dim':e.p1=mp(e.p1);e.p2=mp(e.p2);e.p3=mp(e.p3);if(!e.aligned)e.ang=mirAng(e.ang);break;
+    case 'dim':e.p1=mp(e.p1);e.p2=mp(e.p2);e.p3=mp(e.p3);if(e.tp)e.tp=mp(e.tp);if(!e.aligned)e.ang=mirAng(e.ang);break;
     case 'insert':{
       e.p=mp(e.p);
       if(op.kind==='rot')e.rot=(e.rot||0)+op.a;
@@ -581,7 +704,7 @@ function drawItem(g,it){
     case 'C':{const s=w2s(it.c);g.beginPath();g.arc(s.x,s.y,Math.max(it.r*view.s,0.3),0,TAU);g.stroke();break;}
     case 'A':{const s=w2s(it.c);g.beginPath();g.arc(s.x,s.y,Math.max(it.r*view.s,0.3),-it.a0,-it.a1,true);g.stroke();break;}
     case 'T':{const px=it.h*view.s,wf=(it.wf&&it.wf>0)?it.wf:1;if(px<1.5){const c=textCorners(it).map(w2s);g.beginPath();g.moveTo(c[0].x,c[0].y);g.lineTo(c[1].x,c[1].y);g.stroke();break;}
-      const s=w2s(it.p);g.save();g.translate(s.x,s.y);g.rotate(-(it.rot||0));if(Math.abs(wf-1)>1e-6)g.scale(wf,1);g.font=(px/0.75).toFixed(2)+'px '+FONT;g.textAlign=['left','center','right'][it.ha||0];g.textBaseline='alphabetic';
+      const s=w2s(it.p);g.save();g.translate(s.x,s.y);g.rotate(-(it.rot||0));if(Math.abs(wf-1)>1e-6)g.scale(wf,1);g.font=(px/0.75).toFixed(2)+'px '+resolveFontCss(it.font);g.textAlign=['left','center','right'][it.ha||0];g.textBaseline='alphabetic';
       let dy=0;if(it.va===2)dy=px/2;else if(it.va===3)dy=px;g.fillText(it.s,0,dy);g.restore();break;}
     case 'P':{g.beginPath();for(const L of it.loops){L.forEach((p,i)=>{const s=w2s(p);if(i)g.lineTo(s.x,s.y);else g.moveTo(s.x,s.y);});g.closePath();}g.fill('evenodd');break;}
     case 'X':{const s=w2s(it.p);g.save();g.setLineDash([]);g.beginPath();g.moveTo(s.x-3,s.y-3);g.lineTo(s.x+3,s.y+3);g.moveTo(s.x+3,s.y-3);g.lineTo(s.x-3,s.y+3);g.stroke();g.fillRect(s.x-1,s.y-1,2,2);g.restore();break;}
@@ -605,9 +728,9 @@ function gripsOf(e){switch(e.t){
   case 'circle':return [{p:e.c,id:'c'}].concat([0,1,2,3].map(i=>({p:polar(e.c,i*Math.PI/2,e.r),id:'q'})));
   case 'arc':return [{p:e.c,id:'c'},{p:polar(e.c,e.a0,e.r),id:'s'},{p:polar(e.c,e.a1,e.r),id:'e'},{p:polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r),id:'m'}];
   case 'text':case 'mtext':case 'point':case 'xline':case 'insert':return [{p:e.p,id:'p'}];
-  case 'dim':return [{p:e.p1,id:'p1'},{p:e.p2,id:'p2'},{p:e.p3,id:'p3'}];
-  case 'rdim':return [{p:e.p,id:'p'}];
-  case 'adim':return [{p:polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r),id:'r'}];
+  case 'dim':return [{p:e.p1,id:'p1'},{p:e.p2,id:'p2'},{p:e.p3,id:'p3'},{p:dimTextPos(e),id:'tp'}];
+  case 'rdim':return [{p:e.p,id:'p'},{p:dimTextPos(e),id:'tp'}];
+  case 'adim':return [{p:polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r),id:'r'},{p:dimTextPos(e),id:'tp'}];
   case 'leader':case 'solid':return e.pts.map((p,i)=>({p,id:'v'+i}));
 }return [];}
 function applyGrip(e,id,p){
@@ -616,9 +739,10 @@ function applyGrip(e,id,p){
     case 'pline':e.pts[+id.slice(1)]=P(p.x,p.y);break;
     case 'circle':if(id==='c')e.c=P(p.x,p.y);else e.r=Math.max(dist(e.c,p),1e-6);break;
     case 'arc':if(id==='c')e.c=P(p.x,p.y);else if(id==='s')e.a0=normA(angOf(e.c,p));else if(id==='e')e.a1=normA(angOf(e.c,p));else e.r=Math.max(dist(e.c,p),1e-6);break;
-    case 'text':case 'mtext':case 'point':case 'xline':case 'insert':case 'rdim':e.p=P(p.x,p.y);break;
+    case 'text':case 'mtext':case 'point':case 'xline':case 'insert':e.p=P(p.x,p.y);break;
+    case 'rdim':if(id==='tp')e.tp=P(p.x,p.y);else e.p=P(p.x,p.y);break;
     case 'dim':e[id]=P(p.x,p.y);break;
-    case 'adim':e.r=Math.max(dist(e.c,p),1e-6);break;
+    case 'adim':if(id==='tp')e.tp=P(p.x,p.y);else e.r=Math.max(dist(e.c,p),1e-6);break;
     case 'leader':case 'solid':e.pts[+id.slice(1)]=P(p.x,p.y);break;
   }
 }
@@ -1110,7 +1234,7 @@ class DimCmd extends Cmd{
   base(){return this.pts.length===1?this.pts[0]:null;}
   dynKind(){return this.pts.length===1?'LenAng':'XY';}
   prompt(){return ['1本目の寸法補助線の起点を指定','2本目の寸法補助線の起点を指定','寸法線の位置を指定'+(this.aligned?'':' [水平(H)/垂直(V)]')][this.pts.length];}
-  make(p3){const [p1,p2]=this.pts;return {t:'dim',layer:dimLayerName(),p1,p2,p3,aligned:this.aligned,ang:this.aligned?0:(this.force!=null?this.force:linearAng(p1,p2,p3)),txt:''};}
+  make(p3){const [p1,p2]=this.pts;return {t:'dim',layer:dimLayerName(),dimStyle:doc.curDimStyle||'Standard',p1,p2,p3,aligned:this.aligned,ang:this.aligned?0:(this.force!=null?this.force:linearAng(p1,p2,p3)),txt:''};}
   point(p){if(this.pts.length<2){if(this.pts.length===1&&dist(this.pts[0],p)<1e-9)return;this.pts.push(p);return;}pushUndo();lastDim=addEnt(this.make(p));changed();endCmd();}
   text(s){const u=s.toUpperCase();if(this.pts.length===2&&!this.aligned&&(u==='H'||u==='V')){this.force=u==='H'?0:Math.PI/2;return true;}return super.text(s);}
   preview(g,p){if(this.pts.length===1)g.line(this.pts[0],p);if(this.pts.length===2)g.ent(this.make(p));}
@@ -1358,10 +1482,19 @@ class FilletCmd extends Cmd{
     addEnt({t:'arc',layer:e1.layer,c,r:filletR,a0:normA(a0),a1:normA(a1)});changed();return null;}
 }
 /* グリップ編集 */
+function resetDimTextPos(targets){
+  const list=(targets||[...sel]).filter(e=>['dim','rdim','adim'].includes(e.t)&&e.tp);
+  if(!list.length){hist('  位置が移動された寸法はありません');return;}
+  pushUndo();
+  for(const e of list)delete e.tp;
+  changed();
+  hist('  '+list.length+'個の寸法値を既定位置にリセットしました');
+}
 class GripCmd extends Cmd{
-  constructor(e,g){super('グリップ編集');this.e=e;this.g=g;}
+  constructor(e,g){super(g.id==='tp'?'寸法値の位置移動':'グリップ編集');this.e=e;this.g=g;}
   base(){return this.g.p;}
-  prompt(){return 'ストレッチ先の点を指定';}
+  prompt(){return this.g.id==='tp'?'寸法値の移動先を指定 [既定位置に戻す(R)]':'ストレッチ先の点を指定';}
+  text(s){if(this.g.id==='tp'&&s.trim().toUpperCase()==='R'){pushUndo();delete this.e.tp;changed();endCmd();return true;}return super.text(s);}
   point(p){pushUndo();applyGrip(this.e,this.g.id,p);changed();endCmd();}
   preview(g,p){g.line(this.g.p,p);const c=clone(this.e);applyGrip(c,this.g.id,p);g.ent(c);}
 }
@@ -1665,6 +1798,8 @@ class MatchPropCmd extends Cmd{
       if(this.src.color!=null)t.color=this.src.color;else delete t.color;
       if(this.src.lt)t.lt=this.src.lt;else delete t.lt;
       if((t.t==='text'||t.t==='mtext')&&(this.src.t==='text'||this.src.t==='mtext'))t.h=this.src.h;
+      if(['text','mtext','dim','rdim','adim'].includes(t.t)&&['text','mtext','dim','rdim','adim'].includes(this.src.t)){if(this.src.font)t.font=this.src.font;else delete t.font;}
+      if(['dim','rdim','adim','leader'].includes(t.t)&&['dim','rdim','adim','leader'].includes(this.src.t)){if(this.src.dimStyle)t.dimStyle=this.src.dimStyle;else delete t.dimStyle;if(this.src.dimScale!=null)t.dimScale=this.src.dimScale;else delete t.dimScale;}
       if(t.t==='hatch'&&this.src.t==='hatch'){t.pat=this.src.pat;t.scale=this.src.scale;t.ang=this.src.ang;}
     }
     changed();}
@@ -1684,10 +1819,45 @@ function describe(e){const F=v=>fmtNum(v,4),Pt=p=>'('+F(p.x)+', '+F(p.y)+')';con
   return L;}
 class ListCmd extends SelCmd{constructor(){super('一覧');}begin(){for(const e of this.items)for(const l of describe(e))hist('  '+l);sel.clear();endCmd();}}
 /* 文字の編集（ED / TED / DED） */
+function editDimTextDialog(e){
+  const preI=el('input',{type:'text',value:e.pre||'',placeholder:'例: φ / R / C / 約 / 2-',style:{width:'140px'}});
+  const sufI=el('input',{type:'text',value:e.suf||'',placeholder:'例: mm / (参考) / ±0.1',style:{width:'160px'}});
+  const txtI=el('input',{type:'text',value:e.txt||'',placeholder:'空欄＝実測値を自動表示',style:{width:'100%'}});
+  const symBar=(targetInp)=>{
+    const syms=['φ','R','C','±','°','□','t=','M','(参考)','MAX','MIN'];
+    return el('div',{style:{display:'flex',flexWrap:'wrap',gap:'4px',marginTop:'4px'}},syms.map(sy=>{
+      const b=el('button',{type:'button',class:'b',style:{minWidth:'32px',height:'22px',padding:'0 6px',fontSize:'11px'},onclick:()=>{
+        const st=targetInp.selectionStart??targetInp.value.length,en=targetInp.selectionEnd??targetInp.value.length;
+        targetInp.value=targetInp.value.slice(0,st)+sy+targetInp.value.slice(en);
+        targetInp.focus();targetInp.setSelectionRange(st+sy.length,st+sy.length);
+      }},sy);
+      b.onmousedown=ev=>ev.preventDefault();
+      return b;
+    }));
+  };
+  const body=el('div',null,
+    el('div',{class:'frm'},
+      el('label',null,'接頭文字（前）'),el('div',null,preI,symBar(preI)),
+      el('label',null,'接尾文字（後）'),el('div',null,sufI,symBar(sufI)),
+      el('label',null,'寸法値上書き'),txtI
+    ),
+    el('div',{style:{color:'#8a96a3',fontSize:'11px',marginTop:'8px',lineHeight:'1.5'}},
+      '※「接頭文字」「接尾文字」に入れると、実測値の前後に自動連結されます（例：接頭に「φ」、接尾に「(参考)」→「φ100(参考)」）。'
+    )
+  );
+  return modal('寸法値・接頭/接尾記号の編集',body,[{label:'OK',value:'ok',primary:true},{label:'キャンセル',value:null}],{width:500}).then(v=>{
+    if(!v)return;
+    pushUndo();
+    if(preI.value)e.pre=preI.value;else delete e.pre;
+    if(sufI.value)e.suf=sufI.value;else delete e.suf;
+    if(txtI.value)e.txt=txtI.value;else delete e.txt;
+    changed();
+  });
+}
 function editEntText(e){
   if(e.t==='text')return askText('文字の編集',e.s).then(s=>{if(s==null)return;pushUndo();e.s=s;changed();});
   if(e.t==='mtext')return askTextArea('マルチテキストの編集',e.s,e.h).then(r=>{if(!r)return;pushUndo();e.s=r.s;e.h=r.h;changed();});
-  if(e.t==='dim'||e.t==='rdim'||e.t==='adim')return askText('寸法値の編集（空欄＝実測値、<> ＝実測値を含める 例: <>(参考)）',e.txt||'').then(s=>{if(s==null)return;pushUndo();e.txt=s;changed();});
+  if(e.t==='dim'||e.t==='rdim'||e.t==='adim')return editDimTextDialog(e);
   if(e.t==='insert'){hist('  ブロック参照は X（分解）してから編集してください');return Promise.resolve();}
   return Promise.resolve();}
 class TextEditCmd extends Cmd{constructor(){super('文字編集');}mode(){return 'pick';}prompt(){return '編集する文字・寸法を選択  Enterで終了';}
@@ -1700,7 +1870,7 @@ class LeaderCmd extends Cmd{
   point(p){if(this.pts.length&&dist(p,this.base())<1e-9)return;this.pts.push(p);}
   enter(){if(this.pts.length<2){endCmd();return;}const pts=this.pts.slice();endCmd();
     askTextArea('引出線の文字','',+(doc.st.dimTextPaper*ds()).toFixed(4)).then(r=>{const S2=dimSt(),last=pts[pts.length-1],dir=last.x>=pts[pts.length-2].x?1:-1,land=add(last,P(dir*S2.asz,0));
-      pushUndo();const L=dimLayerName();addEnt({t:'leader',layer:L,pts:pts.concat([land])});
+      pushUndo();const L=dimLayerName();addEnt({t:'leader',layer:L,dimStyle:doc.curDimStyle||'Standard',pts:pts.concat([land])});
       if(r&&r.s.trim()!=='')addEnt({t:'mtext',layer:L,p:add(land,P(dir*S2.gap,0)),h:r.h,rot:0,s:r.s,att:dir>0?4:6});changed();});}
   preview(g,p){if(this.pts.length){const t=this.pts.concat([p]);g.ent({t:'leader',pts:t});}}
 }
@@ -1712,8 +1882,8 @@ class DimChainCmd extends Cmd{
   prompt(){return this.prev?'次の寸法補助線の起点を指定  Enterで終了':'基準にする長さ寸法を選択';}
   pick(w){const e=hitTest(w,false,x=>x.t==='dim');if(!e)return;this.prev=e;this.basep=e.p1;}
   make(p){const pv=this.prev,I=dimInfo(pv),ang=I.ang,S2=dimSt();
-    if(this.isBase){const n=I.n,side=Math.sign(dot(sub(I.d1,pv.p1),n))||1;return {t:'dim',layer:dimLayerName(),p1:this.basep,p2:p,p3:add(I.d2,mul(n,side*S2.th*1.5)),aligned:false,ang,txt:''};}
-    return {t:'dim',layer:dimLayerName(),p1:pv.p2,p2:p,p3:I.d2,aligned:false,ang,txt:''};}
+    if(this.isBase){const n=I.n,side=Math.sign(dot(sub(I.d1,pv.p1),n))||1;return {t:'dim',layer:dimLayerName(),dimStyle:pv.dimStyle||doc.curDimStyle||'Standard',p1:this.basep,p2:p,p3:add(I.d2,mul(n,side*S2.th*1.5)),aligned:false,ang,txt:''};}
+    return {t:'dim',layer:dimLayerName(),dimStyle:pv.dimStyle||doc.curDimStyle||'Standard',p1:pv.p2,p2:p,p3:I.d2,aligned:false,ang,txt:''};}
   point(p){pushUndo();const d=addEnt(this.make(p));this.prev=d;lastDim=d;changed();}
   preview(g,p){if(this.prev)g.ent(this.make(p));}
 }
@@ -1724,7 +1894,7 @@ class DimRadCmd extends Cmd{
   snapOK(){return false;}dynKind(){return 'None';}
   prompt(){return this.e?'寸法線の位置を指定':'円または円弧を選択';}
   pick(w){const e=hitTest(w,false,x=>x.t==='circle'||x.t==='arc');if(!e)return;this.e=e;}
-  make(p){return {t:'rdim',layer:dimLayerName(),c:P(this.e.c.x,this.e.c.y),r:this.e.r,p,dia:this.dia,txt:''};}
+  make(p){return {t:'rdim',layer:dimLayerName(),dimStyle:doc.curDimStyle||'Standard',c:P(this.e.c.x,this.e.c.y),r:this.e.r,p,dia:this.dia,txt:''};}
   point(p){pushUndo();lastDim=addEnt(this.make(p));changed();endCmd();}
   preview(g,p){if(this.e)g.ent(this.make(p));}
 }
@@ -1736,12 +1906,12 @@ class DimAngCmd extends Cmd{
   prompt(){if(this.arc||this.l2)return '寸法円弧の位置を指定';return this.l1?'2本目の線分を選択':'円弧 または 1本目の線分を選択';}
   pick(w){const e=hitTest(w,false,x=>x.t==='line'||(this.l1?false:x.t==='arc'));if(!e)return;if(e.t==='arc'){this.arc=e;return;}if(!this.l1){this.l1=e;sel.clear();sel.add(e);return;}if(e===this.l1)return;
     if(!lineX(this.l1.a,this.l1.b,e.a,e.b)){hist('  平行な線分の角度は測れません');return;}this.l2=e;}
-  make(p){if(this.arc){const a=this.arc;return {t:'adim',layer:dimLayerName(),c:P(a.c.x,a.c.y),a0:a.a0,a1:a.a1,r:Math.max(dist(a.c,p),1e-6),d0:a.r,d1:a.r,txt:''};}
+  make(p){if(this.arc){const a=this.arc;return {t:'adim',layer:dimLayerName(),dimStyle:doc.curDimStyle||'Standard',c:P(a.c.x,a.c.y),a0:a.a0,a1:a.a1,r:Math.max(dist(a.c,p),1e-6),d0:a.r,d1:a.r,txt:''};}
     const X=lineX(this.l1.a,this.l1.b,this.l2.a,this.l2.b),ap=normA(angOf(X,p)),t1=angOf(this.l1.a,this.l1.b),t2=angOf(this.l2.a,this.l2.b);
     const rays=[[normA(t1),this.l1],[normA(t1+Math.PI),this.l1],[normA(t2),this.l2],[normA(t2+Math.PI),this.l2]].sort((a,b)=>a[0]-b[0]);
     let k=rays.length-1;for(let i=0;i<rays.length;i++)if(rays[i][0]<=ap)k=i;const r0=rays[k],r1=rays[(k+1)%rays.length];
     const reach=(ray)=>{const u=P(Math.cos(ray[0]),Math.sin(ray[0]));return Math.max(0,dot(sub(ray[1].a,X),u),dot(sub(ray[1].b,X),u));};
-    return {t:'adim',layer:dimLayerName(),c:X,a0:r0[0],a1:r1[0],r:Math.max(dist(X,p),1e-6),d0:reach(r0),d1:reach(r1),txt:''};}
+    return {t:'adim',layer:dimLayerName(),dimStyle:doc.curDimStyle||'Standard',c:X,a0:r0[0],a1:r1[0],r:Math.max(dist(X,p),1e-6),d0:reach(r0),d1:reach(r1),txt:''};}
   point(p){pushUndo();lastDim=addEnt(this.make(p));sel.clear();changed();endCmd();}
   preview(g,p){if(this.arc||this.l2)g.ent(this.make(p));}
 }
@@ -2120,6 +2290,17 @@ class VarCmd extends Cmd{constructor(title,label,get,set,isText){super(title);th
   text(s){if(this.isText){this.set(s.trim()==='.'?'':s.trim());hist('  '+this.label+' = '+(this.get()||'（現在の画層）'));endCmd();return true;}const v=num(s);if(v==null||v<=0)return false;this.set(v);hist('  '+this.label+' = '+v);changed();endCmd();return true;}}
 /* ---------------- コマンド一覧（AutoCAD の別名に合わせる） ---------------- */
 const needSel=(C,after)=>()=>{if(sel.size){after([...sel]);return;}startCmd(new (class extends SelCmd{constructor(){super(C);}begin(){const it=this.items;endCmd();after(it);}})());};
+class DimTextMoveCmd extends Cmd{
+  constructor(){super('寸法値の位置移動');this.e=null;}
+  onStart(){if(sel.size===1){const one=[...sel][0];if(['dim','rdim','adim'].includes(one.t))this.e=one;}}
+  mode(){return this.e?'point':'pick';}
+  base(){return this.e?dimTextPos(this.e):null;}
+  prompt(){return this.e?'寸法値の移動先を指定 [既定位置に戻す(R)]':'位置を動かす寸法を選択';}
+  pick(w){const e=hitTest(w,true,x=>['dim','rdim','adim'].includes(x.t));if(!e)return;this.e=e;sel.clear();sel.add(e);}
+  text(s){if(this.e&&s.trim().toUpperCase()==='R'){pushUndo();delete this.e.tp;sel.clear();changed();endCmd();return true;}return super.text(s);}
+  point(p){pushUndo();this.e.tp=P(p.x,p.y);sel.clear();changed();endCmd();}
+  preview(g,p){if(this.e){g.line(dimTextPos(this.e),p);const c=clone(this.e);c.tp=P(p.x,p.y);g.ent(c);}}
+}
 const CMDS={
   // 作図
   LINE:()=>new LineCmd(),L:'LINE',PLINE:()=>new PlineCmd(),PL:'PLINE',CIRCLE:()=>new CircleCmd(),C:'CIRCLE',ARC:()=>new ArcCmd(),A:'ARC',
@@ -2130,13 +2311,15 @@ const CMDS={
   // 文字
   MTEXT:()=>new MTextCmd(),T:'MTEXT',MT:'MTEXT',TEXT:()=>new TextCmd(),TE:'TEXT',DT:'TEXT',DTEXT:'TEXT',
   TEXTEDIT:()=>new TextEditCmd(),ED:'TEXTEDIT',TED:'TEXTEDIT',DDEDIT:'TEXTEDIT',DIMEDIT:'TEXTEDIT',DED:'TEXTEDIT',
+  DIMTEDIT:()=>new DimTextMoveCmd(),DTE:'DIMTEDIT',
+  DIMRESET:()=>resetDimTextPos(),DIMHOME:'DIMRESET',
   // 寸法
   DIMLINEAR:()=>new DimCmd(false),DLI:'DIMLINEAR',DIMALIGNED:()=>new DimCmd(true),DAL:'DIMALIGNED',
   DIMCONTINUE:()=>new DimChainCmd(false),DCO:'DIMCONTINUE',DIMBASELINE:()=>new DimChainCmd(true),DBA:'DIMBASELINE',
   DIMRADIUS:()=>new DimRadCmd(false),DRA:'DIMRADIUS',DIMDIAMETER:()=>new DimRadCmd(true),DDI:'DIMDIAMETER',DIMANGULAR:()=>new DimAngCmd(),DAN:'DIMANGULAR',
   QLEADER:()=>new LeaderCmd(),LE:'QLEADER',LEADER:'QLEADER',MLEADER:'QLEADER',MLD:'QLEADER',
   CENTERMARK:()=>new CenterMarkCmd(),CM:'CENTERMARK',DIMCENTER:'CENTERMARK',DCE:'CENTERMARK',CENTERLINE:()=>new CenterLineCmd(),CL:'CENTERLINE',
-  DIMSTYLE:()=>settingsDialog(true),D:'DIMSTYLE',DST:'DIMSTYLE',DDIM:'DIMSTYLE',
+  DIMSTYLE:()=>dimStyleDialog(),D:'DIMSTYLE',DST:'DIMSTYLE',DDIM:'DIMSTYLE',
   // 修正
   MOVE:()=>new MoveCmd(false),M:'MOVE',COPY:()=>new MoveCmd(true),CO:'COPY',CP:'COPY',ROTATE:()=>new RotateCmd(),RO:'ROTATE',
   SCALE:()=>new ScaleCmd(),SC:'SCALE',MIRROR:()=>new MirrorCmd(),MI:'MIRROR',OFFSET:()=>new OffsetCmd(),O:'OFFSET',
@@ -2446,14 +2629,14 @@ const RIBBON=[
     {name:'注釈',small:[['文字','mtext','T'],['長さ寸法','dim','DLI'],['引出線','leader','LE']]},
     {name:'画層',layer:true},
     {name:'プロパティ',props:true,btns:[['プロパティコピー','match','MA']]},
-    {name:'部品',btns:[['部品作図','parts','PARTS'],['ブロック挿入','insert','I']]}]},
+    {name:'部品',btns:[['部品ライブラリ','parts','PARTS'],['ブロック挿入','insert','I']]}]},
   {tab:'注釈',groups:[
     {name:'文字',btns:[['マルチテキスト','mtext','MTEXT'],['1行文字','text','TEXT']],small:[['文字の編集','text','ED']]},
     {name:'寸法',btns:[['長さ寸法','dim','DLI'],['平行寸法','dimal','DAL']],small:[['直列寸法','dimcont','DCO'],['並列寸法','dimbase','DBA'],['半径寸法','dimrad','DRA'],['直径寸法','dimdia','DDI'],['角度寸法','dimang','DAN'],['引出線','leader','LE']]},
     {name:'中心線',small:[['中心マーク','centermark','CM'],['中心線','centerline','CL']]},
-    {name:'スタイル',btns:[['寸法スタイル','dimstyle','DIMSTYLE']]}]},
+    {name:'スタイル',dimstyle:true,btns:[['寸法スタイル管理','dimstyle','DIMSTYLE']]}]},
   {tab:'挿入',groups:[
-    {name:'部品',btns:[['部品作図','parts','PARTS']]},
+    {name:'部品',btns:[['部品ライブラリ','parts','PARTS']]},
     {name:'ブロック',btns:[['挿入','insert','INSERT'],['作成','block','BLOCK'],['書き出し','wblock','WBLOCK'],['DXFを挿入','importdxf','IMPORT']]}]},
   {tab:'表示',groups:[
     {name:'ズーム',btns:[['全体表示','zoomext',()=>{pushView();zoomExtents();}],['窓ズーム','zoomin','ZOOM'],['前画面','undo',()=>{const v=viewHist.pop();if(v){view.cx=v.cx;view.cy=v.cy;view.s=v.s;redraw(true);}else hist('  前の画面がありません');}],['拡大','zoomin',()=>zoomBy(1.5,view.W/2,view.H/2)],['縮小','zoomout',()=>zoomBy(1/1.5,view.W/2,view.H/2)]]},
@@ -2463,7 +2646,7 @@ const RIBBON=[
     {name:'選択・整理',btns:[['プロパティ','props','PROPERTIES'],['クイック選択','qselect','QSELECT'],['プロパティコピー','match','MA'],['重複削除','overkill','OV'],['名前削除','purge','PU']]}]}
 ];
 let curTab=1;
-function rbBtn(b,small){const e=document.createElement('button');e.className=(small?'rbs':'rb')+(b[3]&&S[b[3]]?' on':'');e.innerHTML=svgI(b[1]);const sp=document.createElement('span');sp.textContent=b[0];e.appendChild(sp);
+function rbBtn(b,small){const e=document.createElement('button');e.className=(small?'rbs':'rb')+(!small&&b[0].length>=6?' wide':'')+(b[3]&&S[b[3]]?' on':'');e.innerHTML=svgI(b[1]);const sp=document.createElement('span');sp.textContent=b[0];e.appendChild(sp);
   e.title=typeof b[2]==='string'?b[0]+'（'+b[2]+'）':b[0];e.onmousedown=ev=>ev.preventDefault();e.onclick=()=>{if(typeof b[2]==='string'){inp.value='';runCommand(b[2]);}else{b[2]();buildRibbon();}refocus();};return e;}
 function buildRibbon(){
   const tabs=document.getElementById('tabs');tabs.innerHTML='';
@@ -2473,9 +2656,218 @@ function buildRibbon(){
     const gd=document.createElement('div');gd.className='grp';const bs=document.createElement('div');bs.className='btns';
     if(g.layer)bs.appendChild(buildLayerBox());
     else if(g.props){bs.appendChild(buildPropBox());for(const b of (g.btns||[]))bs.appendChild(rbBtn(b,false));}
+    else if(g.dimstyle){bs.appendChild(buildDimStyleBox());for(const b of (g.btns||[]))bs.appendChild(rbBtn(b,false));}
     else{for(const b of (g.btns||[]))bs.appendChild(rbBtn(b,false));
       if(g.small){const col=document.createElement('div');col.className='smallgrid';col.style.gridTemplateColumns='repeat('+Math.ceil(g.small.length/3)+',auto)';for(const b of g.small)col.appendChild(rbBtn(b,true));bs.appendChild(col);}}
     const gl=document.createElement('div');gl.className='gl';gl.textContent=g.name;gd.appendChild(bs);gd.appendChild(gl);rb.appendChild(gd);}
+}
+function buildDimStyleBox(){
+  ensureDocDimStyles(doc);
+  const box=document.createElement('div');box.className='layerbox';box.style.width='185px';
+  const dsSel=document.createElement('select');dsSel.id='pdimstyle';dsSel.className='psel';
+  dsSel.onchange=()=>{
+    const v=dsSel.value;
+    if(!v)return;
+    const dimTargets=[...sel].filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+    if(dimTargets.length){
+      pushUndo();
+      for(const e of dimTargets){e.dimStyle=v;delete e.dimScale;}
+      hist('  選択中の'+dimTargets.length+'個の寸法スタイルを「'+v+'」に変更しました');
+      changed();
+    }else{
+      doc.curDimStyle=v;
+      syncStWithCurDimStyle(doc);
+      hist('  現在の寸法スタイル: '+v+'（尺度 ×'+doc.st.dimScale+'）');
+      changed();
+    }
+    refreshDimStyleUI();refocus();
+  };
+  const r1=document.createElement('div');r1.className='prow';r1.append(Object.assign(document.createElement('span'),{textContent:'スタイル',style:{width:'44px'}}),dsSel);
+  const hint=document.createElement('div');hint.className='lhint';hint.id='pdimhint';
+  box.append(r1,hint);
+  setTimeout(refreshDimStyleUI,0);
+  return box;
+}
+function refreshDimStyleUI(){
+  ensureDocDimStyles(doc);
+  const dsSel=document.getElementById('pdimstyle');if(!dsSel)return;
+  const dimTargets=[...sel].filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+  let curV=doc.curDimStyle;
+  if(dimTargets.length){
+    const first=dimTargets[0].dimStyle||doc.curDimStyle;
+    curV=dimTargets.every(e=>(e.dimStyle||doc.curDimStyle)===first)?first:'__MIX__';
+  }
+  dsSel.innerHTML='';
+  if(curV==='__MIX__')dsSel.appendChild(Object.assign(document.createElement('option'),{value:'__MIX__',textContent:'（いろいろ）'}));
+  for(const s of doc.dimStyles){
+    const o=document.createElement('option');
+    o.value=s.name;
+    o.textContent=s.name+'（×'+s.dimScale+'）';
+    dsSel.appendChild(o);
+  }
+  dsSel.value=curV;
+  const hint=document.getElementById('pdimhint');
+  if(hint)hint.textContent=dimTargets.length?'選択中の寸法スタイルを変更':'現在の寸法スタイル';
+}
+function dimStyleDialog(){
+  ensureDocDimStyles(doc);
+  const before=snapshot();
+  let selectedName=doc.curDimStyle;
+  const listEl=el('select',{size:8,style:{width:'180px',height:'220px'}});
+  const f={};
+  const numI=(step,min)=>el('input',{type:'number',step:step||'any',min:min!=null?min:'',style:{width:'110px'}});
+  f.dimScale=numI('any',0.0001);
+  f.dimTextPaper=numI('any',0.1);
+  f.dimArrowPaper=numI('any',0.1);
+  f.arrowType=el('select',null,el('option',{value:0},'塗りつぶし矢印'),el('option',{value:1},'開いた矢印（開き角30°）'));
+  f.dimDec=el('select',null,[0,1,2,3].map(v=>el('option',{value:v},v===0?'0（整数）':String(v)+' 桁')));
+  f.clearOv=el('input',{type:'checkbox',checked:true});
+  const curBadge=el('div',{style:{color:'#7fb4ff',fontSize:'11.5px',marginBottom:'6px'}});
+  const countBadge=el('div',{style:{color:'#8a96a3',fontSize:'11px',marginTop:'4px'}});
+
+  const curObj=()=>doc.dimStyles.find(x=>x.name===selectedName)||doc.dimStyles[0];
+  const loadFields=()=>{
+    const s=curObj();if(!s)return;
+    selectedName=s.name;
+    f.dimScale.value=s.dimScale;
+    f.dimTextPaper.value=s.dimTextPaper;
+    f.dimArrowPaper.value=s.dimArrowPaper;
+    f.arrowType.value=String(s.arrowType===0?0:1);
+    f.dimDec.value=String(clamp(parseInt(s.dimDec)||0,0,3));
+    const usedCnt=doc.ents.filter(e=>['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name).length;
+    const ovCnt=doc.ents.filter(e=>['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name&&e.dimScale>0).length;
+    countBadge.textContent='このスタイルを使用中の寸法: '+usedCnt+'個'+(ovCnt?'（うち個別尺度付き '+ovCnt+'個）':'');
+  };
+  const saveFields=()=>{
+    const s=curObj();if(!s)return;
+    const dsV=parseFloat(f.dimScale.value);if(isFinite(dsV)&&dsV>0)s.dimScale=dsV;
+    const tpV=parseFloat(f.dimTextPaper.value);if(isFinite(tpV)&&tpV>0)s.dimTextPaper=tpV;
+    const apV=parseFloat(f.dimArrowPaper.value);if(isFinite(apV)&&apV>0)s.dimArrowPaper=apV;
+    s.arrowType=+f.arrowType.value;
+    s.dimDec=clamp(parseInt(f.dimDec.value)||0,0,3);
+    if(f.clearOv.checked){
+      for(const e of doc.ents){
+        if(['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name){
+          delete e.dimScale;
+        }
+      }
+    }
+    syncStWithCurDimStyle(doc);
+    renderList();
+    redraw(true);
+    updateStatus();
+    refreshDimStyleUI();
+  };
+  const renderList=()=>{
+    listEl.innerHTML='';
+    curBadge.textContent='現在の寸法スタイル: '+doc.curDimStyle+'（図面尺度 1:'+doc.st.scaleN+'）';
+    for(const s of doc.dimStyles){
+      const opt=el('option',{value:s.name,selected:s.name===selectedName},(s.name===doc.curDimStyle?'✔ ':'　')+s.name+'（×'+s.dimScale+'）');
+      listEl.appendChild(opt);
+    }
+    listEl.value=selectedName;
+    loadFields();
+  };
+  listEl.onchange=()=>{selectedName=listEl.value;loadFields();};
+  for(const inpEl of [f.dimScale,f.dimTextPaper,f.dimArrowPaper,f.arrowType,f.dimDec]){
+    inpEl.addEventListener('change',saveFields);
+  }
+  const setCurrent=()=>{
+    saveFields();
+    doc.curDimStyle=selectedName;
+    syncStWithCurDimStyle(doc);
+    renderList();
+    updateStatus();
+    refreshDimStyleUI();
+    hist('  現在の寸法スタイルを「'+doc.curDimStyle+'」に切り替えました');
+  };
+  const addStyle=()=>{
+    saveFields();
+    let i=1;while(doc.dimStyles.some(x=>x.name==='スタイル'+i))i++;
+    askText('新しい寸法スタイル名','スタイル'+i).then(nm=>{
+      if(!nm)return;
+      const clean=nm.trim();
+      if(!clean)return;
+      if(doc.dimStyles.some(x=>x.name===clean)){hist('  同じ名前の寸法スタイルが既にあります');return;}
+      const base=clone(curObj());
+      base.name=clean;
+      doc.dimStyles.push(base);
+      selectedName=clean;
+      doc.curDimStyle=clean;
+      syncStWithCurDimStyle(doc);
+      renderList();
+      updateStatus();
+      refreshDimStyleUI();
+    });
+  };
+  const renameStyle=()=>{
+    const s=curObj();if(!s)return;
+    if(s.name==='Standard'){hist('  「Standard」の名前は変更できません');return;}
+    askText('寸法スタイル名の変更',s.name).then(nm=>{
+      if(!nm)return;
+      const clean=nm.trim();
+      if(!clean||clean===s.name)return;
+      if(doc.dimStyles.some(x=>x.name===clean)){hist('  同じ名前の寸法スタイルが既にあります');return;}
+      const oldNm=s.name;
+      s.name=clean;
+      for(const e of doc.ents)if(e.dimStyle===oldNm)e.dimStyle=clean;
+      if(doc.curDimStyle===oldNm)doc.curDimStyle=clean;
+      selectedName=clean;
+      renderList();
+      refreshDimStyleUI();
+    });
+  };
+  const delStyle=()=>{
+    const s=curObj();if(!s)return;
+    if(s.name==='Standard'||doc.dimStyles.length<=1){hist('  「Standard」は削除できません');return;}
+    const oldNm=s.name;
+    doc.dimStyles=doc.dimStyles.filter(x=>x.name!==oldNm);
+    for(const e of doc.ents)if(e.dimStyle===oldNm)e.dimStyle='Standard';
+    if(doc.curDimStyle===oldNm)doc.curDimStyle='Standard';
+    selectedName=doc.curDimStyle;
+    syncStWithCurDimStyle(doc);
+    renderList();
+    redraw(true);
+    updateStatus();
+    refreshDimStyleUI();
+  };
+
+  const leftCol=el('div',{style:{display:'flex',flexDirection:'column',gap:'6px'}},
+    el('div',{style:{fontWeight:'bold',color:'#aab4be'}},'寸法スタイル一覧'),
+    listEl,
+    el('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px'}},
+      el('button',{class:'b pri',style:{minWidth:'0',height:'24px',fontSize:'11px'},onclick:setCurrent},'現在に設定'),
+      el('button',{class:'b',style:{minWidth:'0',height:'24px',fontSize:'11px'},onclick:addStyle},'新規作成…'),
+      el('button',{class:'b',style:{minWidth:'0',height:'24px',fontSize:'11px'},onclick:renameStyle},'名前変更…'),
+      el('button',{class:'b',style:{minWidth:'0',height:'24px',fontSize:'11px'},onclick:delStyle},'削除')
+    )
+  );
+  const rightCol=el('div',{style:{flex:'1',minWidth:'0'}},
+    el('div',{style:{fontWeight:'bold',color:'#aab4be',marginBottom:'6px'}},'選択中スタイルの設定（変更すると図面上の寸法に即座に反映）'),
+    el('div',{class:'frm'},
+      el('label',null,'寸法の尺度（全体尺度）'),f.dimScale,
+      el('div',{class:'note'},'寸法の文字・矢印の大きさ ＝ 用紙上の大きさ × この倍率。'),
+      el('label',null,'文字の高さ（用紙上 mm）'),f.dimTextPaper,
+      el('label',null,'矢印の大きさ（用紙上 mm）'),f.dimArrowPaper,
+      el('label',null,'矢印の種類'),f.arrowType,
+      el('label',null,'小数点以下の桁数'),f.dimDec,
+      el('label',null,'一括連動'),el('label',null,f.clearOv,' 個別尺度の寸法もスタイル尺度に合わせる')
+    ),
+    countBadge
+  );
+  const body=el('div',null,
+    curBadge,
+    el('div',{style:{display:'flex',gap:'14px',alignItems:'flex-start'}},leftCol,rightCol),
+    el('div',{style:{color:'#8a96a3',fontSize:'11px',marginTop:'10px',lineHeight:'1.5'}},
+      '※AutoCAD の DWG/DXF を開いた場合、図面内の寸法スタイルと寸法が自動的にこの一覧とリンクします。'
+    )
+  );
+  renderList();
+  modal('寸法スタイル管理（DIMSTYLE）',body,[{label:'閉じる',value:'ok',primary:true}],{width:640}).then(()=>{
+    saveFields();
+    if(snapshot()!==before){undoStack.push(before);redoStack.length=0;changed();}
+    refreshDimStyleUI();
+  });
 }
 function buildPropBox(){const box=document.createElement('div');box.className='layerbox';box.style.width='190px';
   const cs=document.createElement('select');cs.id='pcolor';cs.className='psel';const ls=document.createElement('select');ls.id='plt';ls.className='psel';
@@ -2536,7 +2928,7 @@ function buildStatus(){const t=document.getElementById('toggles');t.innerHTML=''
   const fsb=document.getElementById('tg_fullscreen');if(fsb){fsb.onmousedown=e=>e.preventDefault();fsb.onclick=()=>{toggleFullscreen();refocus();};}
   updateStatus();}
 function updateStatus(){for(const [k] of TOGGLES){const b=document.getElementById('tg_'+k);if(b)b.className='tg'+(S[k]?' on':'');}const lwb=document.getElementById('tg_lw');if(lwb)lwb.className='tg'+(S.lw?' on':'');const fsb=document.getElementById('tg_fullscreen');if(fsb){const on=isFullscreen();fsb.className='tg'+(on?' on':'');fsb.textContent=on?'⛶ 全画面解除':'⛶ 全画面';}
-  const st=doc.st;document.getElementById('scaleInfo').textContent='図面尺度 1:'+st.scaleN+'　寸法尺度 ×'+st.dimScale;}
+  ensureDocDimStyles(doc);const st=doc.st;document.getElementById('scaleInfo').textContent='図面尺度 1:'+st.scaleN+'　寸法['+doc.curDimStyle+' ×'+st.dimScale+']';if(typeof refreshDimStyleUI==='function')refreshDimStyleUI();}
 function updateCoord(p){document.getElementById('coord').textContent=p?('X '+fmtNum(p.x,3)+'   Y '+fmtNum(p.y,3)):'';}
 function updateTitle(){document.getElementById('fname').textContent=doc.name+(doc.dirty?' *':'');document.title=doc.name+(doc.dirty?' *':'')+' - KaruCAD Web Rev.'+REV;if(typeof renderDocTabs==='function')renderDocTabs();}
 function buildQA(){const q=document.getElementById('qa');q.style.display='flex';
@@ -2637,20 +3029,44 @@ function layerDialog(){
   modal('画層管理',body,[{label:'閉じる',value:'ok',primary:true}],{width:980}).then(()=>{if(snapshot()!==before){undoStack.push(before);redoStack.length=0;changed();}refreshLayerUI();});
 }
 function settingsDialog(dimFocus){
+  ensureDocDimStyles(doc);
   const st=doc.st;const f={};
+  let targetStyleName=doc.curDimStyle;
   const numI=(k,step,min)=>{f[k]=el('input',{type:'number',value:st[k],step:step||'any',min:min!=null?min:'',style:{width:'110px'}});return f[k];};
+  f.dimStyleSel=el('select',{style:{width:'170px'}},doc.dimStyles.map(s=>el('option',{value:s.name,selected:s.name===targetStyleName},s.name+'（×'+s.dimScale+'）')));
   f.arrowType=el('select',null,el('option',{value:0,selected:st.arrowType===0},'塗りつぶし矢印'),el('option',{value:1,selected:st.arrowType===1},'開いた矢印（開き角30°）'));
   f.polarInc=el('select',null,[5,10,15,22.5,30,45,90].map(v=>el('option',{value:v,selected:+st.polarInc===v},v+'°')));
   f.dimDec=el('select',null,[0,1,2,3].map(v=>el('option',{value:v,selected:st.dimDec===v},v===0?'0（整数）':String(v)+' 桁')));
+  const loadStyleToForm=(styName)=>{
+    const sty=getDimStyle(styName,doc);
+    targetStyleName=sty.name;
+    f.dimStyleSel.value=sty.name;
+    f.dimScale.value=sty.dimScale;
+    f.dimTextPaper.value=sty.dimTextPaper;
+    f.dimArrowPaper.value=sty.dimArrowPaper;
+    f.arrowType.value=String(sty.arrowType===0?0:1);
+    f.dimDec.value=String(clamp(parseInt(sty.dimDec)||0,0,3));
+  };
+  f.dimStyleSel.onchange=()=>loadStyleToForm(f.dimStyleSel.value);
+  let dlgRef=null;
+  const openMgrBtn=el('button',{type:'button',class:'b',style:{minWidth:'126px',height:'24px',fontSize:'11px'},onclick:()=>{
+    if(dlgRef)dlgRef.close(null);
+    dimStyleDialog();
+  }},'寸法スタイル管理…');
+  const dimStyleRow=el('div',{style:{display:'flex',alignItems:'center',gap:'6px',flexWrap:'wrap'}},f.dimStyleSel,openMgrBtn);
   const body=el('div',{class:'frm'},
     el('h4',null,'図面'),el('label',null,'図面の尺度  1 :'),numI('scaleN',1,1),
     el('div',{class:'note'},'印刷時の既定尺度です（1:100なら実寸100mmが用紙上1mm）。'),
-    el('h4',null,'寸法スタイル'),el('label',null,'寸法の尺度（倍率）'),numI('dimScale','any',0.0001),
+    el('h4',null,'寸法スタイル（寸法スタイル管理と連動）'),
+    el('label',null,'現在の寸法スタイル'),dimStyleRow,
+    el('label',null,'寸法の尺度（倍率）'),numI('dimScale','any',0.0001),
     el('div',{class:'note'},'寸法の文字・矢印の実際の大きさ ＝ 用紙上の大きさ × この倍率。図面尺度1:100で印刷するなら通常100にします。'),
     el('label',null,'寸法文字の高さ（用紙上 mm）'),numI('dimTextPaper','any',0.1),
     el('label',null,'矢印の大きさ（用紙上 mm）'),numI('dimArrowPaper','any',0.1),
     el('label',null,'矢印の種類'),f.arrowType,el('label',null,'寸法値の小数点以下'),f.dimDec,
-    el('h4',null,'作図補助'),el('label',null,'文字の既定高さ（用紙上 mm）'),numI('textPaper','any',0.1),
+    el('h4',null,'作図補助'),
+    (f.fontName=el('select',{style:{width:'220px'}},FONT_LIST.map(fn=>el('option',{value:fn.id,selected:(st.fontName||'MS Gothic')===fn.id},fn.label))),el('label',null,'文字・寸法の既定フォント')),f.fontName,
+    el('label',null,'文字の既定高さ（用紙上 mm）'),numI('textPaper','any',0.1),
     el('label',null,'グリッド・スナップ間隔'),numI('gridSp','any',0.0001),el('label',null,'極トラッキングの角度'),f.polarInc,
     el('label',null,'ホイールの拡大率（ZOOMACTOR）'),numI('zoomFactor','any',1.05),
     el('h4',null,'線種・中心線'),el('label',null,'線種尺度（LTSCALE）'),numI('ltScale','any',0.0001),
@@ -2658,16 +3074,26 @@ function settingsDialog(dimFocus){
     el('label',null,'中心線の延長（外径線に対する割合 %, CENTEREXE）'),numI('centerExe','any',0),
     (f.dimLayer=(()=>{const cur=st.dimLayer||'';const names=['',...(doc.layers||[]).map(l=>l.name)];if(cur&&!names.includes(cur))names.push(cur);const uniq=[...new Set(names)];return el('select',{style:{width:'180px'}},uniq.map(n=>el('option',{value:n,selected:cur===n},n===''?'（現在の画層）':n)));})(),el('label',null,'寸法の画層（DIMLAYER）')),f.dimLayer,
     (f.centerLayer=(()=>{const cur=st.centerLayer||'';const names=['',...(doc.layers||[]).map(l=>l.name)];if(cur&&!names.includes(cur))names.push(cur);const uniq=[...new Set(names)];return el('select',{style:{width:'180px'}},uniq.map(n=>el('option',{value:n,selected:cur===n},n===''?'（現在の画層）':n)));})(),el('label',null,'中心線の画層（CENTERLAYER）')),f.centerLayer);
-  modal(dimFocus?'寸法スタイル・図面設定':'図面設定',body,[{label:'OK',value:'ok',primary:true},{label:'キャンセル',value:null}],{width:520,onOpen:()=>{setTimeout(()=>{const t=dimFocus?f.dimScale:f.scaleN;t.focus();t.select();},10);}}).then(async v=>{
+  loadStyleToForm(doc.curDimStyle);
+  modal(dimFocus?'寸法スタイル・図面設定':'図面設定',body,[{label:'OK',value:'ok',primary:true},{label:'キャンセル',value:null}],{width:550,onOpen:m=>{dlgRef=m;setTimeout(()=>{const t=dimFocus?f.dimScale:f.scaleN;t.focus();t.select();},10);}}).then(async v=>{
     if(!v)return;const nv={};
     for(const k of ['scaleN','dimScale','dimTextPaper','dimArrowPaper','textPaper','gridSp','ltScale','zoomFactor']){const x=parseFloat(f[k].value);nv[k]=isFinite(x)&&x>0?x:st[k];}
     {const x=parseFloat(f.centerExe.value);nv.centerExe=isFinite(x)&&x>=0?x:st.centerExe;}nv.dimLayer=f.dimLayer.value.trim();nv.centerLayer=f.centerLayer.value.trim();nv.zoomFactor=clamp(nv.zoomFactor,1.05,3);
-    nv.arrowType=+f.arrowType.value;nv.polarInc=+f.polarInc.value;nv.dimDec=+f.dimDec.value;
-    if(nv.scaleN!==st.scaleN&&nv.dimScale===st.dimScale&&nv.dimScale!==nv.scaleN){
-      const a=await ask('図面の尺度を 1:'+st.scaleN+' → 1:'+nv.scaleN+' に変更します。\n寸法の尺度（現在 ×'+st.dimScale+'）も ×'+nv.scaleN+' に合わせますか？\n\n「いいえ」を選ぶと寸法の大きさは今のままです。',[{label:'はい（合わせる）',value:'y'},{label:'いいえ',value:'n',primary:true}]);
+    nv.arrowType=+f.arrowType.value;nv.polarInc=+f.polarInc.value;nv.dimDec=+f.dimDec.value;nv.fontName=f.fontName.value||'MS Gothic';
+    const curStyBefore=getDimStyle(targetStyleName,doc);
+    if(nv.scaleN!==st.scaleN&&nv.dimScale===curStyBefore.dimScale&&nv.dimScale!==nv.scaleN){
+      const a=await ask('図面の尺度を 1:'+st.scaleN+' → 1:'+nv.scaleN+' に変更します。\n寸法スタイル「'+targetStyleName+'」の尺度（現在 ×'+curStyBefore.dimScale+'）も ×'+nv.scaleN+' に合わせますか？\n\n「いいえ」を選ぶと寸法の大きさは今のままです。',[{label:'はい（合わせる）',value:'y'},{label:'いいえ',value:'n',primary:true}]);
       if(a==='y')nv.dimScale=nv.scaleN;}
-    const changedAny=Object.keys(nv).some(k=>nv[k]!==st[k]);if(!changedAny)return;
-    pushUndo();Object.assign(doc.st,nv);hist('  図面設定を変更しました（図面尺度 1:'+nv.scaleN+'、寸法尺度 ×'+nv.dimScale+'）');changed();});
+    const styleChanged=(targetStyleName!==doc.curDimStyle)||nv.dimScale!==curStyBefore.dimScale||nv.dimTextPaper!==curStyBefore.dimTextPaper||nv.dimArrowPaper!==curStyBefore.dimArrowPaper||nv.arrowType!==curStyBefore.arrowType||nv.dimDec!==curStyBefore.dimDec;
+    const changedAny=styleChanged||Object.keys(nv).some(k=>nv[k]!==st[k]);if(!changedAny)return;
+    pushUndo();Object.assign(doc.st,nv);
+    ensureDocDimStyles(doc);
+    doc.curDimStyle=targetStyleName;
+    const curDs=getDimStyle(targetStyleName,doc);
+    curDs.dimScale=nv.dimScale;curDs.dimTextPaper=nv.dimTextPaper;curDs.dimArrowPaper=nv.dimArrowPaper;curDs.arrowType=nv.arrowType;curDs.dimDec=nv.dimDec;
+    syncStWithCurDimStyle(doc);
+    for(const e of doc.ents){if(['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===curDs.name)delete e.dimScale;}
+    hist('  図面設定を変更しました（図面尺度 1:'+nv.scaleN+'、寸法スタイル: '+curDs.name+' ×'+nv.dimScale+'）');changed();refreshDimStyleUI();});
 }
 function osnapDialog(){const f={};const body=el('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px 20px'}},
   Object.keys(SNAP_NAMES).map(k=>{f[k]=el('input',{type:'checkbox',checked:!!S.osm[k]});return el('label',null,f[k],' '+SNAP_NAMES[k]);}));
@@ -2812,6 +3238,7 @@ function openSelectionContextMenu(clientX,clientY){
       {label:'グループ解除(UNG)',icon:'ungroup',disabled:!hasGroup,action:()=>runCommand('UNGROUP')}
     ]},
     {label:'プロパティコピー(MA)',icon:'match',action:()=>runCommand('MATCHPROP')},
+    ...([...sel].some(e=>['dim','rdim','adim'].includes(e.t)&&e.tp)?[{label:'寸法値の位置をリセット',icon:'dim',action:()=>resetDimTextPos()}]:[]),
     '---',
     {label:'類似オブジェクトを選択(T)',action:()=>selectSimilar()},
     {label:'すべてを選択解除(A)',action:()=>{sel.clear();redraw(true);updatePrompt();}},
@@ -2828,7 +3255,7 @@ function openSelectionContextMenu(clientX,clientY){
 const HELP_CMDS=[['作図',[['線分','L'],['ポリライン','PL'],['円','C'],['円弧（3点）','A'],['長方形','REC'],['ポリゴン','POL'],['楕円','EL'],['スプライン','SPL'],['点','PO'],['構築線','XL'],['ハッチング','H / BH'],['ドーナツ','DO'],['2Dソリッド','SO'],['等分割 / 計測','DIV / ME']]],
   ['文字・寸法',[['マルチテキスト','T / MT'],['1行文字','TE / DT'],['文字・寸法値の編集','ED / TED / DED'],['長さ寸法','DLI'],['平行寸法','DAL'],['直列 / 並列寸法','DCO / DBA'],['半径 / 直径寸法','DRA / DDI'],['角度寸法','DAN'],['引出線','LE / MLD'],['中心マーク / 中心線','CM / DCE / CL'],['寸法スタイル','D']]],
   ['修正',[['移動 / 複写','M / CO / CP'],['回転 / 尺度変更','RO / SC'],['鏡像','MI'],['ストレッチ','S'],['オフセット','O'],['トリム / 延長','TR / EX'],['フィレット / 面取り','F / CHA'],['1点で分割 / 部分削除','BR / BREAK'],['結合','J'],['長さ変更','LEN'],['配列複写','AR'],['位置合わせ','AL'],['ポリライン編集','PE'],['グループ化 / 解除','G / UNG'],['分解 / 削除','X / E'],['表示順序','DR'],['重複削除','OV'],['プロパティコピー','MA']]],
-  ['その他',[['部品作図','PARTS'],['ブロック 挿入 / 作成 / 書き出し','I / B / W'],['DXFを部品として挿入','IMP'],['プロパティ','CH / MO / PR / Ctrl+1'],['クイック選択','Q'],['一覧 / 距離 / 面積 / 座標','LI / DI / AA / ID'],['画層 / 選択表示 / 非表示 / 全表示','LA / LAYISO / LAYOFF / LAYON'],['線の太さ表示','LW'],['ズーム（窓・全体E・前P）','Z'],['名前削除','PU'],['印刷 / PDF','P / PLOT / Ctrl+P'],['図面設定','DS / OP / UN'],['別名の編集','ALIA'],['元に戻す / やり直し','U / Ctrl+Z / Ctrl+Y'],['コピー / 貼り付け','Ctrl+C / Ctrl+V（基点 Ctrl+Shift+C、ブロックとして Ctrl+Shift+V）']]]];
+  ['その他',[['部品ライブラリ','PARTS'],['ブロック 挿入 / 作成 / 書き出し','I / B / W'],['DXFを部品として挿入','IMP'],['プロパティ','CH / MO / PR / Ctrl+1'],['クイック選択','Q'],['一覧 / 距離 / 面積 / 座標','LI / DI / AA / ID'],['画層 / 選択表示 / 非表示 / 全表示','LA / LAYISO / LAYOFF / LAYON'],['線の太さ表示','LW'],['ズーム（窓・全体E・前P）','Z'],['名前削除','PU'],['印刷 / PDF','P / PLOT / Ctrl+P'],['図面設定','DS / OP / UN'],['別名の編集','ALIA'],['元に戻す / やり直し','U / Ctrl+Z / Ctrl+Y'],['コピー / 貼り付け','Ctrl+C / Ctrl+V（基点 Ctrl+Shift+C、ブロックとして Ctrl+Shift+V）']]]];
 function helpDialog(){
   const cols=HELP_CMDS.map(([g,rows])=>el('div',null,el('b',null,g),el('table',null,rows.map(r=>el('tr',null,el('td',null,r[0]),el('td',null,el('code',null,r[1])))))));
   const body=el('div',{class:'help'},el('div',{style:{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'14px',fontSize:'11.5px'}},cols),
@@ -2893,6 +3320,59 @@ function renderPropPanel(){
   const grpIds=[...new Set(items.map(e=>e.grp).filter(Boolean))];
   const grpLbl=grpIds.length===1&&items.every(e=>e.grp===grpIds[0])?('グループ #'+grpIds[0]+'（'+items.length+'個）'):(grpIds.length?'一部グループ化':'なし');
   rows.push(el('div',{class:'sec'},one?(TYPE_JP[one.t]+(one.grp?'（グループ #'+one.grp+'）':'')):items.length+'個のオブジェクト選択中'),el('label',null,'画層'),f.layer,el('label',null,'色'),f.color,el('label',null,'線種'),f.lt,el('label',null,'グループ'),el('span',null,grpLbl));
+  const textTargets=items.filter(e=>['text','mtext','dim','rdim','adim'].includes(e.t));
+  if(textTargets.length){
+    const sameF=textTargets.every(e=>(e.font||'')===(textTargets[0].font||''));
+    const curF=sameF?(textTargets[0].font||''):'__MIX__';
+    f.font=el('select',{onchange:()=>{
+      if(f.font.value==='__MIX__')return;
+      commit(()=>{for(const e of textTargets){if(f.font.value==='')delete e.font;else e.font=f.font.value;}});
+    }},
+      (curF==='__MIX__'?[el('option',{value:'__MIX__',selected:true},'（いろいろ）')]:[])
+      .concat([el('option',{value:'',selected:curF===''},'図面の既定フォント（'+((FONT_LIST.find(x=>x.id===(doc.st.fontName||'MS Gothic'))||FONT_LIST[0]).label.split('（')[0])+'）')])
+      .concat(FONT_LIST.map(fn=>el('option',{value:fn.id,selected:curF===fn.id},fn.label)))
+    );
+    rows.push(el('label',null,'フォント'),f.font);
+  }
+  const dimTargets=items.filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+  if(dimTargets.length){
+    ensureDocDimStyles(doc);
+    const sameDs=dimTargets.every(e=>(e.dimStyle||doc.curDimStyle)===(dimTargets[0].dimStyle||doc.curDimStyle));
+    const curDsName=sameDs?(dimTargets[0].dimStyle||doc.curDimStyle):'__MIX__';
+    f.dimStyle=el('select',{onchange:()=>{
+      if(f.dimStyle.value==='__MIX__')return;
+      if(f.dimStyle.value==='__MANAGE__'){dimStyleDialog();return;}
+      commit(()=>{for(const e of dimTargets){e.dimStyle=f.dimStyle.value;delete e.dimScale;}});
+      refreshDimStyleUI();
+    }},
+      (curDsName==='__MIX__'?[el('option',{value:'__MIX__',selected:true},'（いろいろ）')]:[])
+      .concat(doc.dimStyles.map(s=>el('option',{value:s.name,selected:curDsName===s.name},s.name+'（×'+s.dimScale+'）')))
+      .concat([el('option',{value:'__MANAGE__'},'寸法スタイル管理…')])
+    );
+    rows.push(el('label',null,'寸法スタイル'),f.dimStyle);
+
+    const effScales=dimTargets.map(e=>dimSt(e).ds);
+    const sameSc=effScales.every(v=>Math.abs(v-effScales[0])<1e-6);
+    const hasOv=dimTargets.some(e=>e.dimScale>0);
+    const scInp=el('input',{type:'number',step:'any',min:0.0001,value:sameSc?+effScales[0].toFixed(6):'',placeholder:sameSc?'':'（いろいろ）'});
+    scInp.onchange=()=>{
+      const v=parseFloat(scInp.value);
+      if(isFinite(v)&&v>0){
+        commit(()=>{
+          for(const e of dimTargets){
+            const baseDs=getDimStyle(e.dimStyle,doc).dimScale;
+            if(Math.abs(v-baseDs)<1e-6)delete e.dimScale;
+            else e.dimScale=v;
+          }
+        });
+      }else renderPropPanel();
+    };
+    scInp.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();scInp.blur();refocus();}};
+    const scWrap=hasOv
+      ?el('div',{style:{display:'flex',gap:'4px'}},scInp,el('button',{type:'button',class:'b',style:{minWidth:'42px',height:'22px',padding:'0 4px',fontSize:'10px'},title:'スタイルの既定尺度に戻す',onclick:()=>commit(()=>{for(const e of dimTargets)delete e.dimScale;})},'標準'))
+      :scInp;
+    rows.push(el('label',null,'寸法尺度'),scWrap);
+  }
   if(one){const e=one,R=(lab,node)=>rows.push(el('label',null,lab),node);
     rows.push(el('div',{class:'sec'},'ジオメトリ / 詳細'));
     switch(e.t){
@@ -2952,12 +3432,25 @@ function renderPropPanel(){
         R('尺度 Y',N('sy',e.sy||1,v=>{if(v)e.sy=v;}));
         R('回転（°）',N('rot',(e.rot||0)*R2D,v=>{e.rot=v*D2R;}));
         break;
-      case 'dim':case 'rdim':case 'adim':
-        f.txt=el('input',{type:'text',value:e.txt||'',placeholder:'空欄＝実測値',onchange:()=>commit(()=>{e.txt=f.txt.value;})});
+      case 'dim':case 'rdim':case 'adim':{
+        const symMini=(inpEl,syms)=>el('div',{style:{display:'flex',flexWrap:'wrap',gap:'2px',marginTop:'3px'}},syms.map(sy=>{
+          const b=el('button',{type:'button',class:'b',style:{minWidth:'22px',height:'18px',padding:'0 4px',fontSize:'10px',lineHeight:'1'},onclick:()=>{
+            inpEl.value=(inpEl.value||'')+sy;inpEl.onchange();
+          }},sy);
+          b.onmousedown=ev=>ev.preventDefault();return b;
+        }));
+        f.pre=el('input',{type:'text',value:e.pre||'',placeholder:'例: φ / R / C',onchange:()=>commit(()=>{if(f.pre.value)e.pre=f.pre.value;else delete e.pre;})});
+        f.pre.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();f.pre.blur();refocus();}};
+        f.suf=el('input',{type:'text',value:e.suf||'',placeholder:'例: mm / (参考)',onchange:()=>commit(()=>{if(f.suf.value)e.suf=f.suf.value;else delete e.suf;})});
+        f.suf.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();f.suf.blur();refocus();}};
+        f.txt=el('input',{type:'text',value:e.txt||'',placeholder:'空欄＝実測値',onchange:()=>commit(()=>{if(f.txt.value)e.txt=f.txt.value;else delete e.txt;})});
         f.txt.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();f.txt.blur();refocus();}};
+        R('接頭（前）',el('div',null,f.pre,symMini(f.pre,['φ','R','C','±','□','t='])));
+        R('接尾（後）',el('div',null,f.suf,symMini(f.suf,['mm','(参考)','°','±','MAX'])));
         R('寸法値上書き',f.txt);
         if(e.t==='dim')R('計測値',el('span',null,fmtNum(dimInfo(e).val,4)));
-        break;
+        if(e.tp)R('寸法値位置',el('button',{class:'b',style:{height:'22px',fontSize:'11px'},onclick:()=>resetDimTextPos([e])},'元の位置にリセット'));
+        break;}
       case 'hatch':{
         const hpv=el('canvas',{width:120,height:44,style:{display:'block',borderRadius:'2px',marginTop:'2px'}});
         setTimeout(()=>drawHatchPreviewCanvas(hpv,e.pat,(e.ang||0)*R2D,e.scale||1),0);
@@ -3046,18 +3539,24 @@ function dxfBuild(ents,blocks,st0){
     case 'leader':itemsOut(leaderItems(e),e);break;
     case 'hatch':{const nm=mkAnon('*X',hatchItems(e));w(0,'INSERT');common(e);w(2,nm);P3(10,P(0,0));break;}
     case 'insert':w(0,'INSERT');common(e);w(2,e.name);P3(10,e.p);if((e.sx||1)!==1)w(41,fN(e.sx));if((e.sy||1)!==1)w(42,fN(e.sy));if(e.rot)w(50,fN(normA(e.rot)*R2D));break;
-    case 'dim':{const nm=mkAnon('*D',dimItems(e)),I=dimInfo(e);w(0,'DIMENSION');common(e);w(2,nm);P3(10,I.d2);P3(11,mid(I.d1,I.d2));w(70,e.aligned?1:0);w(1,dxfStr(e.txt||''));P3(13,e.p1);P3(14,e.p2);if(!e.aligned)w(50,fN(e.ang*R2D));break;}
-    case 'rdim':{const nm=mkAnon('*D',rdimItems(e)),a=angOf(e.c,e.p),pe=polar(e.c,a,e.r);w(0,'DIMENSION');common(e);w(2,nm);
-      if(e.dia){P3(10,polar(e.c,a+Math.PI,e.r));P3(11,e.p);w(70,3);w(1,dxfStr(e.txt||''));P3(15,pe);}else{P3(10,e.c);P3(11,e.p);w(70,4);w(1,dxfStr(e.txt||''));P3(15,pe);}w(40,'0.0');break;}
-    case 'adim':{const nm=mkAnon('*D',adimItems(e));w(0,'DIMENSION');common(e);w(2,nm);const d0=Math.max(e.d0||0,1e-3),d1=Math.max(e.d1||0,1e-3);
-      P3(10,polar(e.c,e.a1,d1));P3(11,polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r));w(70,2);w(1,dxfStr(e.txt||''));P3(13,e.c);P3(14,polar(e.c,e.a0,d0));P3(15,e.c);P3(16,polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r));break;}
+    case 'dim':{const nm=mkAnon('*D',dimItems(e)),I=dimInfo(e);w(0,'DIMENSION');common(e);w(2,nm);w(3,e.dimStyle||doc.curDimStyle||'Standard');P3(10,I.d2);P3(11,dimTextPos(e));w(70,(e.aligned?1:0)|(e.tp?128:0));w(1,dxfStr(dimRawText(e)));P3(13,e.p1);P3(14,e.p2);if(!e.aligned)w(50,fN(e.ang*R2D));break;}
+    case 'rdim':{const nm=mkAnon('*D',rdimItems(e)),a=angOf(e.c,e.p),pe=polar(e.c,a,e.r);w(0,'DIMENSION');common(e);w(2,nm);w(3,e.dimStyle||doc.curDimStyle||'Standard');
+      if(e.dia){P3(10,polar(e.c,a+Math.PI,e.r));P3(11,dimTextPos(e));w(70,3|(e.tp?128:0));w(1,dxfStr(dimRawText(e)));P3(15,pe);}else{P3(10,e.c);P3(11,dimTextPos(e));w(70,4|(e.tp?128:0));w(1,dxfStr(dimRawText(e)));P3(15,pe);}w(40,'0.0');break;}
+    case 'adim':{const nm=mkAnon('*D',adimItems(e));w(0,'DIMENSION');common(e);w(2,nm);w(3,e.dimStyle||doc.curDimStyle||'Standard');const d0=Math.max(e.d0||0,1e-3),d1=Math.max(e.d1||0,1e-3);
+      P3(10,polar(e.c,e.a1,d1));P3(11,dimTextPos(e));w(70,2|(e.tp?128:0));w(1,dxfStr(dimRawText(e)));P3(13,e.c);P3(14,polar(e.c,e.a0,d0));P3(15,e.c);P3(16,polar(e.c,e.a0+arcSpan(e.a0,e.a1)/2,e.r));break;}
   }};
   // 999 コメント（KaruCAD 独自の情報。他のCADでは無視される）
   for(const l of doc.layers)w(999,'KARUCAD_LAYER|'+l.name+'|'+l.weight+'|'+(l.plot===false?0:1));
   w(999,'KARUCAD_STYLE|'+st.scaleN+'|'+st.dimTextPaper+'|'+st.arrowType);
-  w(999,'KARUCAD_WEB|'+[st.dimScale,st.dimArrowPaper,st.dimDec,st.gridSp,st.polarInc,st.textPaper,st.ltScale,'',st.dimLayer||'',st.centerLayer||'',st.zoomFactor].join('|'));
+  w(999,'KARUCAD_WEB|'+[st.dimScale,st.dimArrowPaper,st.dimDec,st.gridSp,st.polarInc,st.textPaper,st.ltScale,'',st.dimLayer||'',st.centerLayer||'',st.zoomFactor,st.fontName||'MS Gothic'].join('|'));
   const grpIdx=[];ents.forEach((e,idx)=>{if(e.grp)grpIdx.push(idx+':'+e.grp);});
   if(grpIdx.length)w(999,'KARUCAD_GRP|'+grpIdx.join(','));
+  const fontIdx=[];ents.forEach((e,idx)=>{if(e.font)fontIdx.push(idx+':'+encodeURIComponent(e.font));});
+  if(fontIdx.length)w(999,'KARUCAD_FONT|'+fontIdx.join(','));
+  ensureDocDimStyles(doc);
+  w(999,'KARUCAD_DIMSTYLES|'+encodeURIComponent(JSON.stringify({cur:doc.curDimStyle,list:doc.dimStyles})));
+  const dsOvIdx=[];ents.forEach((e,idx)=>{if(e.dimScale>0)dsOvIdx.push(idx+':'+e.dimScale);});
+  if(dsOvIdx.length)w(999,'KARUCAD_DIMSCALE_OV|'+dsOvIdx.join(','));
   w(0,'SECTION');w(2,'HEADER');
   const hv=(n,c,v)=>{w(9,n);w(c,v);};
   hv('$ACADVER',1,'AC1009');hv('$DWGCODEPAGE',3,'ANSI_932');
@@ -3115,7 +3614,10 @@ function dxfLoad(text){
     if(r.type==='ENDSEC'){sec=null;i++;continue;}
     if(r.type==='EOF')break;
     if(sec==='TABLES'){if(r.type==='LAYER'){const name=(gv(r,2,'0')||'0').trim(),c=gn(r,62,7),fl=gn(r,70,0),lw=gn(r,370,-3),pl=gn(r,290,1);R.layers.set(name,newLayer(name,{color:Math.abs(c)||7,on:c>=0&&!(fl&1),lock:!!(fl&4),plot:pl!==0,weight:lw>=0?clampW(lw/100):0.25,lt:ltMap(gv(r,6,''))||'CONTINUOUS'}));}
-      else if(r.type==='STYLE'){const sname=(gv(r,2,'STANDARD')||'STANDARD').trim().toUpperCase(),wf=gn(r,41,1);R.styles.set(sname,wf>0?wf:1);}i++;continue;}
+      else if(r.type==='STYLE'){const sname=(gv(r,2,'STANDARD')||'STANDARD').trim().toUpperCase(),wf=gn(r,41,1);R.styles.set(sname,wf>0?wf:1);}
+      else if(r.type==='DIMSTYLE'){const dname=(gv(r,2,'Standard')||'Standard').trim()||'Standard';const sc=gn(r,40,0),tx=gn(r,140,0),az=gn(r,41,0),dc=gn(r,271,-1);
+        if(!R.dimStyles)R.dimStyles=new Map();
+        R.dimStyles.set(dname,newDimStyle(dname,{dimScale:sc>0?sc:100,dimTextPaper:tx>0?tx:2.5,dimArrowPaper:az>0?az:2.5,arrowType:1,dimDec:dc>=0?clamp(Math.round(dc),0,3):0}));}i++;continue;}
     if(sec==='BLOCKS'){if(r.type==='BLOCK'){const name=(gv(r,2,'')||'').trim(),base=P(gn(r,10,0),gn(r,20,0)),list=[];i++;while(i<recs.length&&recs[i].type!=='ENDBLK'&&recs[i].type!=='ENDSEC')i=readEnt(i,list);R.blocks[name]={base,list};if(i<recs.length&&recs[i].type==='ENDBLK')i++;continue;}i++;continue;}
     if(sec==='ENTITIES'){i=readEnt(i,R.ents);continue;}
     i++;}
@@ -3145,14 +3647,16 @@ function dxfLoad(text){
         let rot=gn(r,50,0)*D2R;const dx=gv(r,11,null);if(dx!=null)rot=Math.atan2(gn(r,21,0),gn(r,11,1));
         const me={t:'mtext',p,h,w:gn(r,41,0),rot,s,att:at};if(wf>0&&Math.abs(wf-1)>1e-6)me.wf=wf;
         pushE(tmp,me,L,r);break;}
-      case 'DIMENSION':{const ty=gn(r,70,0)&7,txt=dxfText(gv(r,1,'')||'');const Q=c=>P(gn(r,c,0),gn(r,c+10,0));
-        if(ty===0||ty===1){pushE(tmp,{t:'dim',p1:Q(13),p2:Q(14),p3:Q(10),ang:gn(r,50,0)*D2R,aligned:ty===1,txt},L,r);break;}
-        if(ty===3){const a=Q(10),b=Q(15);pushE(tmp,{t:'rdim',c:mid(a,b),r:dist(a,b)/2,p:Q(11),dia:true,txt},L,r);break;}
-        if(ty===4){const c=Q(10),b=Q(15);pushE(tmp,{t:'rdim',c,r:dist(c,b),p:Q(11),dia:false,txt},L,r);break;}
+      case 'DIMENSION':{const f70=gn(r,70,0),ty=f70&7,rawTxt=dxfText(gv(r,1,'')||''),dsName=(gv(r,3,'Standard')||'Standard').trim()||'Standard';const Q=c=>P(gn(r,c,0),gn(r,c+10,0));
+        let txt=rawTxt,pre='',suf='';const bi=rawTxt.indexOf('<>');if(bi>=0){pre=rawTxt.slice(0,bi);suf=rawTxt.slice(bi+2);txt='';}
+        const applyPS=o=>{o.dimStyle=dsName;if(pre)o.pre=pre;if(suf)o.suf=suf;return o;};
+        if(ty===0||ty===1){const de=applyPS({t:'dim',p1:Q(13),p2:Q(14),p3:Q(10),ang:gn(r,50,0)*D2R,aligned:ty===1,txt});if((f70&128)&&gv(r,11,null)!=null)de.tp=Q(11);pushE(tmp,de,L,r);break;}
+        if(ty===3){const a=Q(10),b=Q(15);pushE(tmp,applyPS({t:'rdim',c:mid(a,b),r:dist(a,b)/2,p:Q(11),dia:true,txt}),L,r);break;}
+        if(ty===4){const c=Q(10),b=Q(15);pushE(tmp,applyPS({t:'rdim',c,r:dist(c,b),p:Q(11),dia:false,txt}),L,r);break;}
         if(ty===2){const a1=Q(13),b1=Q(14),a2=Q(15),b2=Q(10),ap=Q(16),X=lineX(a1,b1,a2,b2);
           if(X){const apa=normA(angOf(X,ap)),t1=angOf(a1,b1),t2=angOf(a2,b2);const rays=[[normA(t1),a1,b1],[normA(t1+Math.PI),a1,b1],[normA(t2),a2,b2],[normA(t2+Math.PI),a2,b2]].sort((p,q)=>p[0]-q[0]);
             let k=3;for(let j=0;j<4;j++)if(rays[j][0]<=apa)k=j;const r0=rays[k],r1=rays[(k+1)%4];const reach=ray=>{const u=P(Math.cos(ray[0]),Math.sin(ray[0]));return Math.max(0,dot(sub(ray[1],X),u),dot(sub(ray[2],X),u));};
-            pushE(tmp,{t:'adim',c:X,a0:r0[0],a1:r1[0],r:dist(X,ap),d0:reach(r0),d1:reach(r1),txt},L,r);break;}}
+            pushE(tmp,applyPS({t:'adim',c:X,a0:r0[0],a1:r1[0],r:dist(X,ap),d0:reach(r0),d1:reach(r1),txt}),L,r);break;}}
         const nm=(gv(r,2,'')||'').trim();if(R.blocks[nm]){usedNames.add(nm);pushE(tmp,{t:'insert',name:nm,p:P(0,0),sx:1,sy:1,rot:0},L,r);}break;}
       case 'INSERT':{const nm=(gv(r,2,'')||'').trim();if(!R.blocks[nm])break;usedNames.add(nm);const sx=gn(r,41,1),sy=gn(r,42,1),rot=gn(r,50,0)*D2R,pos=P(gn(r,10,0),gn(r,20,0));
         const nc=Math.max(1,gn(r,70,1)),nr=Math.max(1,gn(r,71,1)),csp=gn(r,44,0),rsp=gn(r,45,0);
@@ -3203,11 +3707,18 @@ function dxfLoad(text){
     if(a[0]==='KARUCAD_LAYER'&&a.length>=4){const l=layers.find(x=>x.name===a[1]);if(l){l.weight=clampW(parseFloat(a[2]));if(a[3].trim()==='0')l.plot=false;}}
     else if(a[0]==='KARUCAD_STYLE'&&a.length>=4){hasStyle=true;if(+a[1]>0)st.scaleN=+a[1];if(+a[2]>0)st.dimTextPaper=+a[2];st.arrowType=a[3].trim()==='1'?1:0;}
     else if(a[0]==='KARUCAD_WEB'&&a.length>=7){if(+a[1]>0)st.dimScale=+a[1];if(+a[2]>0)st.dimArrowPaper=+a[2];st.dimDec=clamp(parseInt(a[3])||0,0,3);if(+a[4]>0)st.gridSp=+a[4];if(+a[5]>0)st.polarInc=+a[5];if(+a[6]>0)st.textPaper=+a[6];
-      if(+a[7]>0)st.ltScale=+a[7];if(a.length>9)st.dimLayer=a[9];if(a.length>10)st.centerLayer=a[10];if(+a[11]>1)st.zoomFactor=+a[11];}}
+      if(+a[7]>0)st.ltScale=+a[7];if(a.length>9)st.dimLayer=a[9];if(a.length>10)st.centerLayer=a[10];if(+a[11]>1)st.zoomFactor=+a[11];if(a.length>12&&a[12])st.fontName=a[12];}
+    else if(a[0]==='KARUCAD_FONT'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),fn=decodeURIComponent(pair.slice(sep+1));if(out[ii]&&fn)out[ii].font=fn;}}}}
   let maxGrp=0;
   for(const c of comments){const a=c.split('|');if(a[0]==='KARUCAD_GRP'&&a[1]){for(const pair of a[1].split(',')){const [ii,gg]=pair.split(':').map(Number);if(out[ii]&&gg>0){out[ii].grp=gg;if(gg>maxGrp)maxGrp=gg;}}}}
   if(!hasStyle)st.scaleN=Math.round(st.dimScale)||100;
-  return {ents:out,blocks,layers,st,stats,nextGrp:maxGrp+1};
+  let dxfDimStyles=R.dimStyles&&R.dimStyles.size?[...R.dimStyles.values()]:defaultDimStylesFromSt(st);
+  let curDStyle=dxfDimStyles[0].name;
+  for(const c of comments){const a=c.split('|');
+    if(a[0]==='KARUCAD_DIMSTYLES'&&a[1]){try{const p=JSON.parse(decodeURIComponent(a[1]));if(Array.isArray(p.list)&&p.list.length)dxfDimStyles=p.list.map(x=>newDimStyle(x.name,x));if(p.cur)curDStyle=p.cur;}catch(_){}}
+    else if(a[0]==='KARUCAD_DIMSCALE_OV'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),sc=+pair.slice(sep+1);if(out[ii]&&sc>0)out[ii].dimScale=sc;}}}}
+  for(const e of out){if(e.dimStyle&&!dxfDimStyles.some(x=>x.name===e.dimStyle))dxfDimStyles.push(newDimStyle(e.dimStyle,{dimScale:st.dimScale,dimTextPaper:st.dimTextPaper,dimArrowPaper:st.dimArrowPaper,arrowType:st.arrowType,dimDec:st.dimDec}));}
+  return {ents:out,blocks,layers,st,dimStyles:dxfDimStyles,curDimStyle:curDStyle,stats,nextGrp:maxGrp+1};
 }
 function bulgeArc(p1,p2,b){const th=4*Math.atan(b),c=dist(p1,p2),r=Math.abs(c/(2*Math.sin(th/2))),md=mid(p1,p2),hh=Math.sqrt(Math.max(0,r*r-c*c/4)),dr=unit(sub(p2,p1)),nr=P(-dr.y,dr.x);
   const small=Math.abs(th)<Math.PI,cen=b>0?add(md,mul(nr,small?hh:-hh)):sub(md,mul(nr,small?hh:-hh));
@@ -3467,7 +3978,35 @@ function dwgRead2004(u8){
             r.k='insert';r.p=P(ip[0],ip[1]);r.sx=sx;r.sy=sy;r.block=absH(o.hb.H(),h);
             if(r.hasAtt){r.atts=[];for(let i=0;i<r.nOwned;i++)r.atts.push(absH(o.hb.H(),h));}
             break;}
-          case 0x14:case 0x15:case 0x16:case 0x17:case 0x18:case 0x19:case 0x1a:{r.k='dim';o.hb.H();r.block=absH(o.hb.H(),h);break;}
+          case 0x14:case 0x15:case 0x16:case 0x17:case 0x18:case 0x19:case 0x1a:{
+            r.k='dim';r.dimType=t;
+            try{
+              if(R2010)b.RC();
+              r.ext=pt3(b);
+              const tp=b.RD2();r.tp=P(tp[0],tp[1]);
+              r.el=b.BD();r.dimflags=b.RC();r.userText=T(o);
+              r.rot=b.BD();r.horizDir=b.BD();
+              const ins=pt3(b);r.ins=P(ins[0],ins[1]);
+              r.insScale=pt3(b);
+              if(R2007){r.att=b.BS();r.lineSpStyle=b.BS();r.lineSpFactor=b.BD();r.actualMeas=b.BD();b.B();b.B();}
+              if(t===0x15||t===0x16){
+                const p3=pt3(b),p1=pt3(b),p2=pt3(b);
+                r.p3=P(p3[0],p3[1]);r.p1=P(p1[0],p1[1]);r.p2=P(p2[0],p2[1]);
+                r.extRot=b.BD();r.oblique=b.BD();
+              }else if(t===0x18||t===0x19){
+                const p10=pt3(b),p15=pt3(b);
+                r.p10=P(p10[0],p10[1]);r.p15=P(p15[0],p15[1]);r.leaderLen=b.BD();
+              }else if(t===0x17){
+                const p16=b.RD2(),p13=pt3(b),p14=pt3(b),p15=pt3(b),p10=pt3(b);
+                r.p16=P(p16[0],p16[1]);r.p13=P(p13[0],p13[1]);r.p14=P(p14[0],p14[1]);r.p15=P(p15[0],p15[1]);r.p10=P(p10[0],p10[1]);
+              }else if(t===0x1a){
+                const p10=pt3(b),p13=pt3(b),p14=pt3(b),p15=pt3(b);
+                r.p10=P(p10[0],p10[1]);r.p13=P(p13[0],p13[1]);r.p14=P(p14[0],p14[1]);r.p15=P(p15[0],p15[1]);
+              }
+              r.hasGeom=true;
+            }catch(dimErr){r.hasGeom=false;}
+            r.dimstyle=absH(o.hb.H(),h);r.block=absH(o.hb.H(),h);
+            break;}
           case 0x2c:{const ip=pt3(b);r.ext=pt3(b);const xd=pt3(b);r.w=b.BD();if(R2007)b.BD();r.ht=b.BD();r.att=b.BS();b.BS();b.BD();b.BD();r.s=T(o);r.k='mtext';r.p=P(ip[0],ip[1]);r.rot=Math.atan2(xd[1],xd[0]);r.style=absH(o.hb.H(),h);break;}
           case 0x4d:{const fl=b.BS();if(fl&4)b.BD();let el=0;if(fl&8)el=b.BD();if(fl&2)b.BD();if(fl&1)r.ext=pt3(b);const np=b.BL();let nb=0,nw=0,nid=0;if(fl&16)nb=b.BL();if(R2010&&(fl&1024))nid=b.BL();if(fl&32)nw=b.BL();
             if(np>100000)throw new Error('too many pts');const pts=[];let px=b.RD(),py=b.RD();pts.push(P(px,py));for(let i=1;i<np;i++){px=b.DD(px);py=b.DD(py);pts.push(P(px,py));}
@@ -3505,6 +4044,24 @@ function dwgRead2004(u8){
       else if(t===0x33){const e=objCommon(o,h);r={t,h,k:'layer'};r.name=T(o);b.B();if(!R2007)b.BS();b.B();r.flags=b.BS();const cc=b.CMC(true);if(cc.flags&1)T(o);if(cc.flags&2)T(o);r.color=cc.idx||((cc.rgb>>>24)===0xC3?cc.rgb&0xff:7);r.rgb=cc.rgb;
         const hb=o.hb;hb.H();hb.H();if(R2007)hb.H();r.ltype=absH(hb.H(),h);}
       else if(t===0x34){const e=objCommon(o,h);r={t,h,k:'style'};r.name=T(o);b.B();if(!R2007)b.BS();b.B();b.B();b.B();b.BD();r.wf=b.BD();}
+      else if(t===0x35){
+        const e=objCommon(o,h);r={t,h,k:'dimstyle'};r.name=T(o);
+        try{
+          b.B();if(!R2007)b.BS();b.B();
+          b.B();b.B();b.B();b.B();b.B();b.B();b.B();b.B();
+          b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();
+          if(R2007)b.BS();
+          b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();
+          if(R2007)b.BS();
+          r.dimscale=b.BD();r.dimasz=b.BD();r.dimexo=b.BD();r.dimdli=b.BD();r.dimexe=b.BD();
+          r.dimrnd=b.BD();r.dimdle=b.BD();r.dimtp=b.BD();r.dimtm=b.BD();
+          if(R2007){b.BD();b.BD();b.BD();b.B();b.BS();b.BD();b.B();b.BD();b.BD();b.B();b.BS();}
+          r.dimtxt=b.BD();r.dimcen=b.BD();r.dimtsz=b.BD();r.dimaltf=b.BD();r.dimlfac=b.BD();
+          r.dimtvp=b.BD();r.dimtfac=b.BD();r.dimgap=b.BD();
+          if(!R2007){T(o);T(o);T(o);T(o);}
+          r.dimdec=b.BS();
+        }catch(dsErr){}
+      }
       else if(t===0x39){const e=objCommon(o,h);r={t,h,k:'ltype'};r.name=T(o);}
       else if(t===0x04||t===0x05){/* BLOCK/ENDBLK are entities too */}
       if(r)objs.set(h,r);
@@ -3524,6 +4081,18 @@ function dwgLoad2004(buf){
   const TN={1:'文字',2:'属性',3:'属性定義',20:'座標寸法',23:'3点角度寸法',33:'シェイプ',34:'ビューポート',37:'リージョン',38:'3Dソリッド',39:'ボディ',46:'公差記入枠',47:'マルチライン',29:'ポリフェースメッシュ',30:'ポリゴンメッシュ'};
   const ltypeName={};for(const o of O.values())if(o.k==='ltype')ltypeName[o.h]=o.name;
   const styleWf={};for(const o of O.values())if(o.k==='style')styleWf[o.h]=(o.wf>0?o.wf:1);
+  const dimStyleMap=new Map();
+  for(const o of O.values())if(o.k==='dimstyle'&&o.name){
+    const nm=o.name.trim()||'Standard';
+    dimStyleMap.set(nm,newDimStyle(nm,{
+      dimScale:(o.dimscale>0)?o.dimscale:100,
+      dimTextPaper:(o.dimtxt>0)?o.dimtxt:2.5,
+      dimArrowPaper:(o.dimasz>0)?o.dimasz:2.5,
+      arrowType:1,
+      dimDec:clamp(parseInt(o.dimdec)||0,0,3)
+    }));
+  }
+  if(!dimStyleMap.size)dimStyleMap.set('Standard',newDimStyle('Standard'));
   const layers=[],layerName={};for(const o of O.values())if(o.k==='layer'){let nm=o.name||('LAYER'+o.h);layerName[o.h]=nm;if(!layers.some(l=>l.name===nm))layers.push(newLayer(nm,{color:Math.abs(o.color)||7,on:!(o.flags&3),lock:!!(o.flags&8),weight:clampW(((o.flags>>5)&31)<25?[0,0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,0.9,1.0,1.06,1.2,1.4,1.58,2.0,2.11][(o.flags>>5)&31]||0.25:0.25),lt:ltMap(ltypeName[o.ltype])||'CONTINUOUS'}));}
   const bh={},used={};let msH=null;for(const o of O.values())if(o.k==='blockhdr'){let nm=o.name||('BLOCK'+o.h);if(/^\*model_space$/i.test(nm))msH=o.h;
     if(nm.startsWith('*')||used[nm])nm=nm+(nm.startsWith('*')?'':'_')+o.h.toString(16).toUpperCase();used[nm]=1;bh[o.h]={name:nm,base:o.base||P(0,0),ents:[],paper:/^\*paper_space/i.test(o.name)};}
@@ -3557,7 +4126,72 @@ function dwgLoad2004(buf){
       case 'lwpline':list=ocs(o,bul2ents(o.pts,o.bul,o.closed));break;
       case 'pline2d':case 'pline3d':{const pts=[],bul=[];for(const vh of o.verts){const v=O.get(vh);if(v&&v.k==='vertex'&&!(v.vflags&16)){pts.push(v.p);bul.push(v.bulge||0);}}list=ocs(o,bul2ents(pts,bul,!!(o.flags&1)));break;}
       case 'insert':{const B=bh[o.block];if(!B){skip('ブロック参照（定義なし）');break;}const nc=o.cols||1,nr=o.rows||1;for(let ci=0;ci<nc;ci++)for(let ri=0;ri<nr;ri++){const off=rotP(P(ci*(o.csp||0),ri*(o.rsp||0)),P(0,0),o.rot||0);list.push({t:'insert',name:B.name,p:add(o.p,off),sx:o.sx||1,sy:o.sy||1,rot:o.rot||0});}ocs(o,list);used[B.name]=2;break;}
-      case 'dim':{const B=bh[o.block];if(!B){skip('寸法（ブロックなし）');break;}list=[{t:'insert',name:B.name,p:P(0,0),sx:1,sy:1,rot:0}];used[B.name]=2;break;}
+      case 'dim':{
+        const dsObj=o.dimstyle?O.get(o.dimstyle):null;
+        const dsName=(dsObj&&dsObj.k==='dimstyle'&&dsObj.name)?dsObj.name:'Standard';
+        const rawTxt=dxfText(o.userText||'');
+        let txt=rawTxt,pre='',suf='';
+        const bi=rawTxt.indexOf('<>');
+        if(bi>=0){pre=rawTxt.slice(0,bi);suf=rawTxt.slice(bi+2);txt='';}
+        const applyPS=ent=>{
+          ent.dimStyle=dsName;
+          if(pre)ent.pre=pre;
+          if(suf)ent.suf=suf;
+          const B=bh[o.block];
+          if(B&&B.ents){
+            const tEnt=B.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+            if(tEnt){
+              const sty=dimStyleMap.get(dsName);
+              const paperH=(sty&&sty.dimTextPaper>0)?sty.dimTextPaper:2.5;
+              const estScale=+(tEnt.h/paperH).toFixed(4);
+              if(estScale>0&&(!sty||Math.abs(estScale-sty.dimScale)>1e-3)){
+                ent.dimScale=estScale;
+              }
+            }
+          }
+          return ent;
+        };
+        if(o.hasGeom){
+          if(o.dimType===0x15||o.dimType===0x16){
+            const de=applyPS({t:'dim',p1:o.p1,p2:o.p2,p3:o.p3,ang:o.rot||0,aligned:o.dimType===0x16,txt});
+            if((o.dimflags&128)&&o.tp)de.tp=o.tp;
+            list=ocs(o,[de]);break;
+          }
+          if(o.dimType===0x18){
+            const re=applyPS({t:'rdim',c:mid(o.p10,o.p15),r:dist(o.p10,o.p15)/2,p:o.tp||o.p15,dia:true,txt});
+            list=ocs(o,[re]);break;
+          }
+          if(o.dimType===0x19){
+            const re=applyPS({t:'rdim',c:o.p10,r:dist(o.p10,o.p15),p:o.tp||o.p15,dia:false,txt});
+            list=ocs(o,[re]);break;
+          }
+          if(o.dimType===0x17){
+            const X=lineX(o.p13,o.p14,o.p15,o.p10);
+            if(X){
+              const ap=o.p16||o.tp||X,apa=normA(angOf(X,ap)),t1=angOf(o.p13,o.p14),t2=angOf(o.p15,o.p10);
+              const rays=[[normA(t1),o.p13,o.p14],[normA(t1+Math.PI),o.p13,o.p14],[normA(t2),o.p15,o.p10],[normA(t2+Math.PI),o.p15,o.p10]].sort((p,q)=>p[0]-q[0]);
+              let k=3;for(let j=0;j<4;j++)if(rays[j][0]<=apa)k=j;
+              const r0=rays[k],r1=rays[(k+1)%4];
+              const reach=ray=>{const u=P(Math.cos(ray[0]),Math.sin(ray[0]));return Math.max(0,dot(sub(ray[1],X),u),dot(sub(ray[2],X),u));};
+              const ae=applyPS({t:'adim',c:X,a0:r0[0],a1:r1[0],r:Math.max(dist(X,ap),1e-6),d0:reach(r0),d1:reach(r1),txt});
+              if((o.dimflags&128)&&o.tp)ae.tp=o.tp;
+              list=ocs(o,[ae]);break;
+            }
+          }
+          if(o.dimType===0x1a){
+            const X=o.p15;
+            const ap=o.p10||o.tp||X,apa=normA(angOf(X,ap)),a1=normA(angOf(X,o.p13)),a2=normA(angOf(X,o.p14));
+            const sp1=arcSpan(a1,a2),sp2=arcSpan(a2,a1);
+            const use12=inArc(apa,a1,a2)||sp1<=sp2;
+            const a0=use12?a1:a2,ae1=use12?a2:a1,d0=dist(X,use12?o.p13:o.p14),d1=dist(X,use12?o.p14:o.p13);
+            const ae=applyPS({t:'adim',c:X,a0,a1:ae1,r:Math.max(dist(X,ap),1e-6),d0,d1,txt});
+            if((o.dimflags&128)&&o.tp)ae.tp=o.tp;
+            list=ocs(o,[ae]);break;
+          }
+        }
+        const B=bh[o.block];if(!B){skip('寸法（ブロックなし）');break;}
+        list=[{t:'insert',name:B.name,p:P(0,0),sx:1,sy:1,rot:0}];used[B.name]=2;break;
+      }
       case 'solid':{const p=o.pts,q=[p[0],p[1],p[3],p[2]],r=[];for(const x of q)if(!r.length||dist(r[r.length-1],x)>1e-12)r.push(x);if(r.length>2&&dist(r[0],r[r.length-1])<1e-12)r.pop();if(r.length>=3)list=ocs(o,[{t:'solid',pts:r}]);break;}
       case '3dface':list=[{t:'pline',pts:o.pts,closed:true}];break;
       case 'ellipse':{const M=o.major,mn=mul(P(-M.y,M.x),o.ratio);let sp=o.t1-o.t0;if(sp<=0)sp+=TAU;const full=Math.abs(sp-TAU)<1e-6,n=Math.max(8,Math.ceil(sp/TAU*96)),pts=[];
@@ -3579,17 +4213,20 @@ function dwgLoad2004(buf){
   if(!layers.some(l=>l.name==='0'))layers.unshift(newLayer('0'));
   const addL=e=>{if(!layers.some(l=>l.name===e.layer))layers.push(newLayer(e.layer));};model.forEach(addL);for(const b of Object.values(blocks))b.ents.forEach(addL);
   if(R.stats.errors)stats.skip['読めなかったオブジェクト']=R.stats.errors;
-  return {ents:model,blocks,layers,st:newSt(),stats,ver:R.ver};
+  const dwgDimStyles=[...dimStyleMap.values()];
+  const dwgSt=newSt();
+  Object.assign(dwgSt,{dimScale:dwgDimStyles[0].dimScale,dimTextPaper:dwgDimStyles[0].dimTextPaper,dimArrowPaper:dwgDimStyles[0].dimArrowPaper,arrowType:dwgDimStyles[0].arrowType,dimDec:dwgDimStyles[0].dimDec,scaleN:Math.round(dwgDimStyles[0].dimScale)||100});
+  return {ents:model,blocks,layers,st:dwgSt,dimStyles:dwgDimStyles,curDimStyle:dwgDimStyles[0].name,stats,ver:R.ver};
 }
 /* ---------------- 部品作図：寸法データ（exe版 KaruCAD Rev.15 から移植。JIS の寸法表と照合済み） ---------------- */
 const PD={
   Sizes:['15A','20A','25A','32A','40A','50A','65A','80A','100A','125A','150A','200A','250A','300A','350A','400A'],
   ValveTypes:['ボール弁','仕切弁','玉形弁','スイング逆止弁','バタフライ弁','Y形ストレーナ'],
   FlangeRatings:['5K','10K','20K'],ValveRatings:['10K','20K'],
-  PipeOd:{},Flange:{},Valve:{},Bw:{},Th:{},ThRed:{},notice:''
+  PipeOd:{},Flange:{},Valve:{},MakerValve:{},Bw:{},Th:{},ThRed:{},notice:''
 };
-const CAT_BOLT='ボルト・ナット・座金',CAT_STEEL='形鋼・鋼材',CAT_EQUIP='機器（略図）';
-const PART_CATS=['フランジ形バルブ','フランジ','突合せ溶接継手','ねじ込み継手',CAT_BOLT,CAT_STEEL,CAT_EQUIP];
+const CAT_MAKER_VALVE='メーカー別バルブ',CAT_BOLT='ボルト・ナット・座金',CAT_STEEL='形鋼・鋼材',CAT_EQUIP='機器（略図）';
+const PART_CATS=['フランジ形バルブ',CAT_MAKER_VALVE,'フランジ','突合せ溶接継手','ねじ込み継手',CAT_BOLT,CAT_STEEL,CAT_EQUIP];
 const CSV_VER='# 版 6';
 const isNewCat=c=>c===CAT_BOLT||c===CAT_STEEL||c===CAT_EQUIP;
 const DN=s=>parseFloat(String(s||'').replace('A',''))||0;
@@ -3770,19 +4407,104 @@ CSV_DEFAULTS['バルブ.csv']=(function(){
   const ys=['15A','20A','25A','32A','40A','50A','65A','80A','100A','125A','150A','200A','250A','300A'],yl=[125,140,150,170,190,230,305,360,415,465,515,580,680,800],yh=[57,63,77,90,100,138,212,242,284,325,370,462,536,625];
   for(let i=0;i<ys.length;i++)sb+='Y形ストレーナ,'+ys[i]+','+R1(yl[i])+','+R1(yh[i])+',0,なし,面間・深さ メーカー値（JIS に規定なし）\n';
   return sb;})();
+CSV_DEFAULTS['メーカー別バルブ.csv']=CSV_VER+`
+# メーカー別・型式別バルブの外形寸法（カタログ値）。単位 mm
+# メーカー,型式,弁種,規格,呼び径,面間L,高さH,ハンドル寸法W,操作,根拠
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,15A,110,102,130,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,20A,120,105,130,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,25A,130,124,160,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,32A,140,128,160,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,40A,165,113,230,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,50A,180,120,230,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,65A,190,154,400,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,80A,200,163,400,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,10UTB（ボール弁・レバー）,ボール弁,10K,100A,230,197,400,レバー,KITZ カタログ 10UTB（ステンレス製フルボア）
+KITZ,G-10UTB（ボール弁・ギヤ）,ボール弁,10K,100A,230,245,300,ギヤ,KITZ カタログ G-10UTB（ギヤ操作）
+KITZ,G-10UTB（ボール弁・ギヤ）,ボール弁,10K,125A,300,217,400,ギヤ,KITZ カタログ G-10UTB（ギヤ操作）
+KITZ,G-10UTB（ボール弁・ギヤ）,ボール弁,10K,150A,340,291,500,ギヤ,KITZ カタログ G-10UTB（ギヤ操作）
+KITZ,G-10UTB（ボール弁・ギヤ）,ボール弁,10K,200A,450,350,600,ギヤ,KITZ カタログ G-10UTB（ギヤ操作）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,15A,110,102,130,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,20A,120,105,130,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,25A,130,124,160,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,32A,140,128,160,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,40A,165,114,230,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,50A,180,121,230,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,65A,190,154,400,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,80A,200,163,400,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10FCTB（鋳鉄ボール弁）,ボール弁,10K,100A,230,197,400,レバー,KITZ カタログ 10FCTB（ねずみ鋳鉄製フルボア）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,40A,33,165,200,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,50A,43,175,200,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,65A,46,190,200,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,80A,46,200,250,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,100A,52,220,270,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,125A,56,245,300,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,10DJU（バタフライ弁・レバー）,バタフライ弁,10K,150A,56,265,350,レバー,KITZ カタログ 10DJU（JIS B 2032 46系列・レバー式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,50A,43,235,160,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,65A,46,250,160,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,80A,46,260,160,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,100A,52,280,200,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,125A,56,315,200,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,150A,56,335,250,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,200A,60,380,300,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,250A,68,440,350,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+KITZ,G-10DJU（バタフライ弁・ギヤ）,バタフライ弁,10K,300A,78,490,400,ギヤ,KITZ カタログ G-10DJU（JIS B 2032 46系列・ギヤ式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,40A,35,144,180,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,50A,43,150,180,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,65A,46,163,220,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,80A,46,151,220,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,100A,52,162,250,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,125A,56,188,250,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-1J（バタフライ弁・レバー）,バタフライ弁,10K,150A,56,204,300,レバー,巴バルブ カタログ 700Z-1J（アルミ製・レバー式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,40A,35,242,160,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,50A,43,258,160,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,65A,46,278,160,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,80A,46,284,160,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,100A,52,312,200,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,125A,56,369,200,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,150A,56,397,250,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,200A,60,486.5,300,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,250A,68,602,350,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700Z-2F（バタフライ弁・ギヤ）,バタフライ弁,10K,300A,78,664,400,ギヤ,巴バルブ カタログ 700Z-2F（アルミ製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,50A,43,258,160,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,65A,46,278,160,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,80A,46,284,160,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,100A,52,312,200,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,125A,56,369,200,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,150A,56,397,250,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,200A,60,486.5,300,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,250A,68,602,350,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+巴バルブ,700G-7E（ダクタイル・ギヤ）,バタフライ弁,10K,300A,78,664,400,ギヤ,巴バルブ カタログ 700G-7E（ダクタイル鋳鉄製・ギヤ式）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,15A,110,102,130,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,20A,120,105,130,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,25A,130,124,160,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,32A,140,128,160,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,40A,165,114,230,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,50A,180,121,230,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,65A,190,154,400,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,80A,200,163,400,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10-UBF-N（ボール弁・レバー）,ボール弁,10K,100A,230,197,400,レバー,東洋バルヴ カタログ 10-UBF-N（ステンレス製フルボア）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,50A,43,245,160,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,65A,46,265,160,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,80A,46,275,160,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,100A,52,305,200,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,125A,56,350,200,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,150A,56,380,250,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+東洋バルヴ,10ALM-N-GUE（バタフライ弁・ギヤ）,バタフライ弁,10K,200A,60,460,300,ギヤ,東洋バルヴ カタログ 10ALM-N-GUE（アルミ製・ギヤ式）
+`;
 function csvRows(text){const res=[];let header=true;for(const raw of text.replace(/\r/g,'').split('\n')){const l=raw.trim();if(!l||l.startsWith('#'))continue;const cols=l.split(',').map(c=>c.trim());if(header){header=false;continue;}res.push(cols);}return res;}
 const nnum=s=>{const v=parseFloat(String(s).trim());return isFinite(v)?v:0;};
 const CSV_LOADERS={
   '配管外径.csv':t=>{for(const r of csvRows(t))if(r.length>=2)PD.PipeOd[r[0]]=nnum(r[1]);},
   'フランジ_JIS.csv':t=>{for(const r of csvRows(t)){if(r.length<8)continue;PD.Flange[r[0]+'|'+r[1]]={D:nnum(r[2]),C:nnum(r[3]),N:Math.round(nnum(r[4])),H:nnum(r[5]),Bolt:r[6],T:nnum(r[7])};}},
   'バルブ.csv':t=>{for(const r of csvRows(t)){if(r.length<6)continue;PD.Valve[r[0]+'|'+r[1]]={L:nnum(r[2]),H:nnum(r[3]),W:nnum(r[4]),Op:r[5],Src:r.length>=7?r[6]:''};}},
+  'メーカー別バルブ.csv':t=>{for(const r of csvRows(t)){if(r.length<9)continue;const mk=r[0],md=r[1],vt=r[2],rt=r[3],sz=r[4];PD.MakerValve[mk+'|'+md+'|'+rt+'|'+sz]={Maker:mk,Model:md,Type:vt,Rating:rt,Size:sz,L:nnum(r[5]),H:nnum(r[6]),W:nnum(r[7]),Op:r[8],Src:r.length>=10?r[9]:''};}},
   '溶接継手.csv':t=>{for(const r of csvRows(t)){if(r.length<6)continue;PD.Bw[r[0]]={E90:nnum(r[1]),E45:nnum(r[2]),Tee:nnum(r[3]),Red:nnum(r[4]),Cap:nnum(r[5])};}},
   'ねじ込み継手.csv':t=>{for(const r of csvRows(t)){if(r.length<19)continue;const n=r.map(nnum);PD.Th[r[0]]={E90:n[1],E45:n[2],Tee:n[3],Sock:n[4],Cap:n[5],Body:n[6],Nip:n[7],Bush:n[8],Union:n[9],UnionD:n[10],Plug:n[11],Street:n[12],RedSock:n[13],ThE:n[14],Hex:n[15],PlugB:n[16],PlugH:n[17],UnionH:n[18]};}},
   'ねじ込み径違い.csv':t=>{for(const r of csvRows(t)){if(r.length<4)continue;PD.ThRed[r[0]+'|'+r[1]]=[nnum(r[2]),nnum(r[3])];}}
 };
 /* 既定値を読み、その上にユーザーが読み込んだ CSV（このブラウザに保存）を重ねる */
 let userCsv={};
-function loadPartsData(){PD.PipeOd={};PD.Flange={};PD.Valve={};PD.Bw={};PD.Th={};PD.ThRed={};
+function loadPartsData(){PD.PipeOd={};PD.Flange={};PD.Valve={};PD.MakerValve={};PD.Bw={};PD.Th={};PD.ThRed={};
   try{userCsv=JSON.parse(localStorage.getItem('karucad_web_partscsv')||'{}')||{};}catch(e){userCsv={};}
   for(const n in CSV_LOADERS){CSV_LOADERS[n](CSV_DEFAULTS[n]);if(userCsv[n])CSV_LOADERS[n](userCsv[n]);}}
 loadPartsData();
@@ -3811,14 +4533,19 @@ PM.IBeams=[[100,75,5,8,7,3.5],[125,75,5.5,9.5,9,4.5],[150,75,5.5,9.5,9,4.5],[150
 PM.HBeams=[[100,50,5,7,8,0],[100,100,6,8,8,0],[125,60,6,8,8,0],[125,125,6.5,9,8,0],[150,75,5,7,8,0],[148,100,6,9,8,0],[150,150,7,10,8,0],[175,90,5,8,8,0],[175,175,7.5,11,13,0],[200,100,5.5,8,8,0],[194,150,6,9,8,0],[200,200,8,12,13,0],[250,125,6,9,8,0],[244,175,7,11,13,0],[250,250,9,14,13,0],[300,150,6.5,9,13,0],[294,200,8,12,13,0],[300,300,10,15,13,0],[350,175,7,11,13,0],[340,250,9,14,13,0],[400,200,8,13,13,0],[450,200,9,14,13,0],[500,200,10,16,13,0]].map(a=>shp(...a));
 PM.ExpMetals=[['XS31',12,30.5,1.2,1.5],['XS32',12,30.5,1.6,2.0],['XS33',12,30.5,2.3,3.0],['XS41',22,50.8,1.6,2.0],['XS42',22,50.8,2.3,2.5],['XS43',22,50.8,3.2,3.5],['XS51',25,61.0,1.6,2.5],['XS52',25,61.0,2.3,3.0],['XS53',25,61.0,3.2,4.0],['XS61',34,76.2,2.3,3.0],['XS62',34,76.2,3.2,4.0],['XS63',34,76.2,4.5,5.0],['XS71',50,152.4,2.3,3.5],['XS72',50,152.4,3.2,4.0],['XS73',50,152.4,4.5,5.0],['XS81',75,203.2,3.2,4.0],['XS82',75,203.2,4.5,5.0],['XS83',75,203.2,6.0,6.0],['XG11',34,135.4,4.5,7.0],['XG12',34,135.4,6.0,7.0],['XG13',34,135.4,6.0,9.0],['XG14',34,135.4,8.0,9.0],['XG21',36,101.6,4.5,7.0],['XG22',36,101.6,6.0,7.0],['XG23',36,101.6,6.0,9.0],['XG24',36,101.6,8.0,9.0]].map(a=>({Name:a[0],SW:a[1],LW:a[2],T:a[3],W:a[4]}));
 PM.Motors=[['63M',63,100,80,40,11,23],['71M',71,112,90,45,14,30],['80M',80,125,100,50,19,40],['90S',90,140,100,56,24,50],['90L',90,140,125,56,24,50],['100L',100,160,140,63,28,60],['112M',112,190,140,70,28,60],['132S',132,216,140,89,38,80],['132M',132,216,178,89,38,80],['160M',160,254,210,108,42,110],['160L',160,254,254,108,42,110],['180M',180,279,241,121,48,110],['180L',180,279,279,121,48,110],['200L',200,318,305,133,55,110],['225S',225,356,286,149,60,140],['225M',225,356,311,149,60,140],['250M',250,406,349,168,65,140],['280S',280,457,368,190,75,140],['280M',280,457,419,190,75,140],['315S',315,508,406,216,80,170],['315M',315,508,457,216,80,170]].map(a=>({Frame:a[0],H:a[1],A:a[2],B:a[3],C:a[4],D:a[5],E:a[6]}));
-function partItems(cat){switch(cat){case 'フランジ形バルブ':return PD.ValveTypes;case 'フランジ':return PM.FlangeItems;
+function makerValveMakers(){return [...new Set(Object.values(PD.MakerValve).map(v=>v.Maker))];}
+function makerValveModels(maker){return [...new Set(Object.values(PD.MakerValve).filter(v=>!maker||v.Maker===maker).map(v=>v.Model))];}
+function makerValveModelObj(maker,model){return Object.values(PD.MakerValve).find(v=>(!maker||v.Maker===maker)&&v.Model===model)||null;}
+function makerValveRatings(maker,model){const list=[...new Set(Object.values(PD.MakerValve).filter(v=>(!maker||v.Maker===maker)&&v.Model===model).map(v=>v.Rating))];return list.length?list:['10K'];}
+function makerValveSizes(maker,model,rating){return PD.Sizes.filter(sz=>!!PD.MakerValve[maker+'|'+model+'|'+rating+'|'+sz]&&!!PD.Flange[rating+'|'+sz]);}
+function partItems(cat,maker){switch(cat){case 'フランジ形バルブ':return PD.ValveTypes;case CAT_MAKER_VALVE:return makerValveModels(maker);case 'フランジ':return PM.FlangeItems;
   case CAT_BOLT:return ['六角ボルト','六角ナット','平座金','ばね座金','テーパ座金（溝形鋼用5°）','テーパ座金（I形鋼用8°）','Uボルト'];
   case CAT_STEEL:return ['溝形鋼','等辺山形鋼','I形鋼','H形鋼','平鋼（フラットバー）','エキスパンドメタル'];case CAT_EQUIP:return ['電動機（モーター）','片吸込渦巻ポンプ','遠心送風機（ファン）'];
   case '突合せ溶接継手':return ['90°エルボ','90°ショートエルボ','45°エルボ','180°リターン','チーズ','径違いチーズ','同心レジューサ','偏心レジューサ','キャップ'];
   default:return ['90°エルボ','45°エルボ','めすおすエルボ','径違いエルボ','チーズ','径違いチーズ','クロス','ソケット','径違いソケット','六角ニップル','ブッシング','ユニオン','キャップ','プラグ'];}}
 const twoSizes=it=>['径違いチーズ','同心レジューサ','偏心レジューサ','径違いソケット','ブッシング','径違いエルボ'].includes(it);
 function partDisplayName(it){return {仕切弁:'仕切弁（ゲート弁）',めすおすエルボ:'めすおすエルボ（ストリート）','180°リターン':'180°リターン（ロング）'}[it]||it;}
-function partRatings(cat,item){if(cat==='フランジ形バルブ')return PD.ValveRatings;if(cat===CAT_BOLT&&item==='六角ボルト')return PM.BoltRatings;if(cat===CAT_BOLT&&item==='六角ナット')return PM.NutRatings;if(isNewCat(cat))return ['—'];return PD.FlangeRatings;}
+function partRatings(cat,item,maker){if(cat==='フランジ形バルブ')return PD.ValveRatings;if(cat===CAT_MAKER_VALVE)return makerValveRatings(maker,item);if(cat===CAT_BOLT&&item==='六角ボルト')return PM.BoltRatings;if(cat===CAT_BOLT&&item==='六角ナット')return PM.NutRatings;if(isNewCat(cat))return ['—'];return PD.FlangeRatings;}
 function partViews(cat,item){switch(cat){
   case CAT_BOLT:if(item==='Uボルト')return ['正面図'];if(item==='六角ボルト')return ['側面図','頭部側から'];return ['側面図','上面図'];
   case CAT_STEEL:if(item==='エキスパンドメタル')return ['平面図'];if(item==='平鋼（フラットバー）')return ['断面図','平面図（長さ）'];return ['断面図','側面図（長さ）'];
@@ -3832,7 +4559,8 @@ function defaultWidth(item){return item==='エキスパンドメタル'?914:0;}
 const partHasSymbol=cat=>!isNewCat(cat)||cat===CAT_EQUIP;
 function flangeAvailable(item,rating,size){if(!PD.Flange[rating+'|'+size])return false;switch(item){case 'ハブ付き差込み溶接（SOH）':return rating==='10K'&&!!PM.Soh10K[size];case '溶接ネック（WN）':return rating==='10K'&&!!PM.Wn10K[size];case 'ねじ込み（TR）':return rating==='10K'&&!!PM.Soh10K[size]&&DN(size)<=50;}return true;}
 const hasRed=big=>Object.keys(PD.ThRed).some(k=>k.startsWith(big+'|'));
-function partSizes(cat,item,rating){const l=[];
+function partSizes(cat,item,rating,maker){const l=[];
+  if(cat===CAT_MAKER_VALVE)return makerValveSizes(maker,item,rating);
   if(isNewCat(cat)){switch(item){case '六角ボルト':case '六角ナット':case '平座金':return ['M6','M8','M10','M12','M16','M20','M24','M30'];case 'ばね座金':return ['M6','M8','M10','M12','M16','M20','M24','M30'];
     case 'テーパ座金（溝形鋼用5°）':case 'テーパ座金（I形鋼用8°）':return ['M10','M12','M16','M20'];case 'Uボルト':return PD.Sizes.filter(s=>PM.UBolts[s]);
     case '溝形鋼':return PM.Channels.map(s=>s.Name);case '等辺山形鋼':return PM.Angles.map(s=>s.Name);case 'I形鋼':return PM.IBeams.map(s=>s.Name);case 'H形鋼':return PM.HBeams.map(s=>s.Name);
@@ -3878,6 +4606,7 @@ const PG=(function(){
     if(s.Symbol){let it=s.Item;if(s.Category==='ねじ込み継手')it='ねじ込み'+it;return 'SYM_'+it;}
     switch(s.Category){
       case 'フランジ形バルブ':return s.Item+'_JIS'+s.Rating+'_'+s.Size;
+      case CAT_MAKER_VALVE:{const mdShort=String(s.Item||'').split('（')[0].replace(/[<>\\/\":;?*|=`\s]/g,'_');return (s.Maker||'MAKER')+'_'+mdShort+'_'+s.Rating+'_'+s.Size;}
       case CAT_BOLT:{let n=s.Item.replace(/（/g,'_').replace(/）/g,'').replace(/°/g,'')+'_'+s.Size;
         if(s.Item==='六角ボルト')n+='x'+fF(s.Length>0?s.Length:defaultLength(s.Item,s.Size))+(s.Rating===PM.BoltRatings[1]?'_旧JIS':'');
         if(s.Item==='六角ナット')n+='_'+(s.Rating||'1種（ISO）').replace(/（/g,'_').replace(/）/g,'');if(s.Item==='Uボルト'&&s.Length>0)n+='_H'+fF(s.Length);return n+'_'+s.View;}
@@ -3890,9 +4619,13 @@ const PG=(function(){
   function Make(s){ents=[];let info='';
     try{
       if(s.Symbol&&s.Category===CAT_EQUIP)info=EquipSymbol(s);
-      else if(s.Symbol&&!isNewCat(s.Category))info=MakeSymbol(s);
+      else if(s.Symbol&&!isNewCat(s.Category)){
+        if(s.Category===CAT_MAKER_VALVE){const mv=makerValveModelObj(s.Maker,s.Item);info=MakeSymbol(Object.assign({},s,{Category:'フランジ形バルブ',Item:mv?mv.Type:'ボール弁'}));}
+        else info=MakeSymbol(s);
+      }
       else switch(s.Category){
         case 'フランジ形バルブ':info=Valve(s);break;
+        case CAT_MAKER_VALVE:info=MakerValve(s);break;
         case 'フランジ':info=Flange(s);if(ents.length&&info.indexOf('寸法：')<0)info+='\n寸法：JIS B 2220（部品データのCSVで修正可）';break;
         case '突合せ溶接継手':info=Bw(s);if(ents.length&&info.indexOf('寸法：')<0)info+='\n寸法：JIS B 2311（部品データのCSVで修正可）';break;
         case 'ねじ込み継手':info=Th(s);break;
@@ -3905,11 +4638,12 @@ const PG=(function(){
     else{const rn=Math.min(rb*0.75,D/2*0.9),xn=Math.sqrt(rb*rb-rn*rn);L(-xi,rn,-xn,rn);L(xi,rn,xn,rn);L(-xi,-rn,-xn,-rn);L(xi,-rn,xn,-rn);a0=Math.atan2(rn,xn);}
     const swc=Math.min(sw,rb*0.95),ys=Math.sqrt(rb*rb-swc*swc),aS=Math.atan2(ys,swc);
     if(aS>a0){Arc(0,0,rb,a0,aS);Arc(0,0,rb,Math.PI-aS,Math.PI-a0);}Arc(0,0,rb,Math.PI+a0,TAU-a0);return ys;}
-  function Valve(s){const fl=PD.Flange[s.Rating+'|'+s.Size],vd=PD.Valve[s.Item+'|'+s.Size];if(!fl)return 'フランジ寸法のデータがありません';if(!vd)return 'バルブ寸法のデータがありません（'+s.Item+' '+s.Size+'）';
-    if(s.Item==='バタフライ弁')return Butterfly(s,fl,vd)+SrcNote(vd,s);if(s.Item==='Y形ストレーナ')return Strainer(s,fl,vd)+SrcNote(vd,s);
+  function drawValveGeom(s,vtype,fl,vd,title,noteText){
+    if(vtype==='バタフライ弁')return Butterfly(s,fl,vd).replace(/^バタフライ弁（ウェハー形） JIS [^\n]+/,title)+noteText;
+    if(vtype==='Y形ストレーナ')return Strainer(s,fl,vd).replace(/^Y形ストレーナ JIS [^\n]+/,title)+noteText;
     const D=fl.D,t=fl.T,Lf=vd.L;let H=vd.H;const W=vd.W,xf=Lf/2,xi=Lf/2-t;if(xi<=0)return '面間がフランジ厚さより小さいため作図できません';
     Rect(-xf,-D/2,-xi,D/2);Rect(xi,-D/2,xf,D/2);
-    let rb,sw;switch(s.Item){case '仕切弁':rb=0.5*D;sw=0.25*D;break;case '玉形弁':rb=0.55*D;sw=0.25*D;break;case 'スイング逆止弁':rb=0.5*D;sw=0.3*D;break;default:rb=0.55*D;sw=Math.max(8,0.12*D);}
+    let rb,sw;switch(vtype){case '仕切弁':rb=0.5*D;sw=0.25*D;break;case '玉形弁':rb=0.55*D;sw=0.25*D;break;case 'スイング逆止弁':rb=0.5*D;sw=0.3*D;break;default:rb=0.55*D;sw=Math.max(8,0.12*D);}
     const yb=Body(rb,xi,sw,D),op=vd.Op;
     if(op==='レバー'){const ys=yb+0.12*D,lh=Math.max(6,0.04*W);if(H<ys+lh+5)H=ys+lh+5;L(-sw,yb,-sw,ys);L(sw,yb,sw,ys);Rect(-sw*1.2,ys,sw*1.2,H-lh);Rect(-0.15*W,H-lh,0.85*W,H);}
     else if(op==='ギヤ'){const yp=yb+0.12*D,pad=Math.max(6,0.03*D),gh=Math.max(60,0.35*D);if(H<yp+pad+gh)H=yp+pad+gh;const gw=0.35*D;L(-sw,yb,-sw,yp);L(sw,yb,sw,yp);Rect(-sw*1.6,yp,sw*1.6,yp+pad);
@@ -3918,7 +4652,13 @@ const PG=(function(){
       L(-sw*0.5,yB,-sw*0.5,yW-10);L(sw*0.5,yB,sw*0.5,yW-10);Rect(-sw*0.7,yW-10,sw*0.7,yW);Rect(-W/2,yW,W/2,yW+ht);const st=Math.max(4,0.03*D);L(-st,yB,-st,H);L(st,yB,st,H);L(-st,H,st,H);}
     else{if(H<yb+10)H=yb+10;Rect(-sw,yb-2,sw,H);const ax=0.25*D;L(-ax,0,ax*0.6,0);Arrow(P(ax,0),P(-1,0),0.4*ax);}
     CL(-xf-0.08*D,0,xf+0.08*D,0);CL(0,-rb-0.08*D,0,H+0.05*D);
-    return s.Item+' JIS '+s.Rating+' '+s.Size+'\n面間 '+F(Lf)+' / 高さ '+F(H)+' / '+(op==='なし'?'':(op==='レバー'?'レバー長さ ':'ハンドル径 ')+F(W)+' / ')+'フランジ φ'+F(D)+' t'+F(t)+SrcNote(vd,s);}
+    return title+'\n面間 '+F(Lf)+' / 高さ '+F(H)+' / '+(op==='なし'?'':(op==='レバー'?'レバー長さ ':'ハンドル径 ')+F(W)+' / ')+'フランジ φ'+F(D)+' t'+F(t)+noteText;
+  }
+  function Valve(s){const fl=PD.Flange[s.Rating+'|'+s.Size],vd=PD.Valve[s.Item+'|'+s.Size];if(!fl)return 'フランジ寸法のデータがありません';if(!vd)return 'バルブ寸法のデータがありません（'+s.Item+' '+s.Size+'）';
+    return drawValveGeom(s,s.Item,fl,vd,s.Item+' JIS '+s.Rating+' '+s.Size,SrcNote(vd,s));}
+  function MakerValve(s){const fl=PD.Flange[s.Rating+'|'+s.Size],vd=PD.MakerValve[s.Maker+'|'+s.Item+'|'+s.Rating+'|'+s.Size];
+    if(!fl)return 'フランジ寸法のデータがありません';if(!vd)return 'このメーカー・型式・呼び径の寸法データがありません（'+s.Maker+' '+s.Item+' '+s.Size+'）';
+    return drawValveGeom(s,vd.Type,fl,vd,vd.Maker+' '+vd.Model+'（'+vd.Type+'） '+s.Rating+' '+s.Size,'\n根拠：'+(vd.Src||'メーカーカタログ値')+'（部品データのCSVで追加・修正可）');}
   function Butterfly(s,fl,vd){const D=fl.D,Lf=vd.L,W=vd.W;let H=vd.H;const db=fl.C-fl.H-6,xf=Lf/2,od=PD.PipeOd[s.Size]||db*0.7,id=od*0.92;
     Rect(-xf,-db/2,xf,db/2);HL(-xf,id/2,xf,id/2);HL(-xf,-id/2,xf,-id/2);HL(-Lf*0.12,-id/2,-Lf*0.12,id/2);HL(Lf*0.12,-id/2,Lf*0.12,id/2);
     const sw=Math.max(10,0.1*D),yn=db/2+0.3*D,pad=Math.max(6,0.03*D);L(-sw,db/2,-sw,yn);L(sw,db/2,sw,yn);Rect(-sw*1.8,yn,sw*1.8,yn+pad);Rect(-sw*0.9,-db/2-0.06*D,sw*0.9,-db/2);const yp=yn+pad;
@@ -4309,7 +5049,7 @@ async function loadFile(f,handle){
     }
     saveActiveDocState();
     const d=newDoc();
-    d.ents=r.ents;d.blocks=r.blocks;d.layers=r.layers;d.st=r.st;d.nextGrp=r.nextGrp||1;d.cur='0';
+    d.ents=r.ents;d.blocks=r.blocks;d.layers=r.layers;d.st=r.st;d.dimStyles=r.dimStyles||defaultDimStylesFromSt(r.st);d.curDimStyle=r.curDimStyle||d.dimStyles[0].name;syncStWithCurDimStyle(d);d.nextGrp=r.nextGrp||1;d.cur='0';
     d.name=targetName;d.handle=handle;d.dirty=false;
     // 現在が初期状態の空の「無題」タブ（1タブのみ）なら置き換え、それ以外は新規タブを追加
     const isInitialBlank=(docs.length===1&&!doc.dirty&&doc.ents.length===0&&doc.name==='無題'&&!doc.handle);
@@ -4335,14 +5075,14 @@ async function saveFile(as){cancelCmd(true);const nm=/\.dxf$/i.test(doc.name)?do
   }catch(e){ask('保存できませんでした。\n'+(e&&e.message||e),[{label:'OK',value:'ok',primary:true}]);return false;}}
 /* 作業中データの自動退避（このPCのブラウザ内のみ） */
 const AS_KEY='karucad_web_autosave_v1';let asTimer=0;
-function scheduleAutosave(){clearTimeout(asTimer);asTimer=setTimeout(()=>{try{localStorage.setItem(AS_KEY,JSON.stringify({ents:doc.ents,blocks:doc.blocks,layers:doc.layers,cur:doc.cur,st:doc.st,nextGrp:doc.nextGrp||1,name:doc.name,t:Date.now()}));}catch(e){}},1500);}
+function scheduleAutosave(){clearTimeout(asTimer);asTimer=setTimeout(()=>{try{ensureDocDimStyles(doc);localStorage.setItem(AS_KEY,JSON.stringify({ents:doc.ents,blocks:doc.blocks,layers:doc.layers,cur:doc.cur,st:doc.st,dimStyles:doc.dimStyles,curDimStyle:doc.curDimStyle,nextGrp:doc.nextGrp||1,name:doc.name,t:Date.now()}));}catch(e){}},1500);}
 function clearAutosave(){clearTimeout(asTimer);try{localStorage.removeItem(AS_KEY);}catch(e){}}
 function saveUiPrefs(){try{localStorage.setItem('karucad_web_ui',JSON.stringify({snap:S.snap,grid:S.grid,ortho:S.ortho,gsnap:S.gsnap,polar:S.polar,otrack:S.otrack,dyn:S.dyn,scalebar:S.scalebar,lw:S.lw,osm:S.osm}));}catch(e){}}
 function loadUiPrefs(){try{const o=JSON.parse(localStorage.getItem('karucad_web_ui')||'null');if(o)Object.assign(S,o);}catch(e){}}
 async function offerRestore(){let o=null;try{o=JSON.parse(localStorage.getItem(AS_KEY)||'null');}catch(e){}
   if(!o||!o.ents||!o.ents.length)return;const t=new Date(o.t||0);
   const v=await ask('前回保存せずに閉じた図面が残っています。\n「'+o.name+'」 図形 '+o.ents.length+'個（'+t.toLocaleString()+'）\n\n復元しますか？',[{label:'復元する',value:'y',primary:true},{label:'破棄する',value:'n'}]);
-  if(v==='y'){doc.ents=o.ents;doc.blocks=o.blocks||{};blockVer++;doc.layers=o.layers;doc.cur=o.cur||'0';doc.st=Object.assign(newSt(),o.st||{});doc.nextGrp=o.nextGrp||1;if(doc.st.centerExe===3.5)doc.st.centerExe=10;doc.name=o.name||'無題';doc.dirty=true;fixBlockCenterHiddenColor();updateTitle();updateStatus();refreshLayerUI();zoomExtents();hist('前回の図面を復元しました（ファイルにはまだ保存されていません）');}
+  if(v==='y'){doc.ents=o.ents;doc.blocks=o.blocks||{};blockVer++;doc.layers=o.layers;doc.cur=o.cur||'0';doc.st=Object.assign(newSt(),o.st||{});doc.dimStyles=Array.isArray(o.dimStyles)&&o.dimStyles.length?o.dimStyles:defaultDimStylesFromSt(doc.st);doc.curDimStyle=o.curDimStyle||doc.dimStyles[0].name;syncStWithCurDimStyle(doc);doc.nextGrp=o.nextGrp||1;if(doc.st.centerExe===3.5)doc.st.centerExe=10;doc.name=o.name||'無題';doc.dirty=true;fixBlockCenterHiddenColor();updateTitle();updateStatus();refreshLayerUI();zoomExtents();hist('前回の図面を復元しました（ファイルにはまだ保存されていません）');}
   else clearAutosave();}
 window.addEventListener('beforeunload',e=>{if(docs.some(d=>d.dirty)){e.preventDefault();e.returnValue='';}});
 
@@ -4371,37 +5111,53 @@ function drawThumb(cvs,ents,opt){const g=cvs.getContext('2d'),W=cvs.width,H=cvs.
       const pat=LTYPES[lt]?LTYPES[lt].pat:[];g.setLineDash(pat.length&&W>100?[6,3,1.5,3].slice(0,lt==='HIDDEN'?2:4):[]);for(const it of drawList(e))drawItem(g,it);}}
   finally{Object.assign(view,save);g.setLineDash([]);}}
 function partsDialog(){cancelCmd(true);
-  const last=partsDialog.last||{Category:'フランジ形バルブ',Item:'ボール弁',Rating:'10K',Size:'50A',Size2:'40A',View:'正面図',Symbol:false,Length:0,Width:0};
-  let cat=last.Category,item=last.Item,cur=null;
+  const last=partsDialog.last||{Category:'フランジ形バルブ',Maker:'KITZ',Item:'ボール弁',Rating:'10K',Size:'50A',Size2:'40A',View:'正面図',Symbol:false,Length:0,Width:0};
+  let cat=last.Category,maker=last.Maker||'KITZ',item=last.Item,cur=null;
   const cats=el('div',{class:'cats'}),items=el('div',{class:'items'}),lblItem=el('div',{style:{fontWeight:'bold',color:'#7fb4ff'}});
+  const makerBox=el('div',{class:'makerBox'}),makerTabs=el('div',{class:'makerTabs'}),itemsHdr=el('div',{class:'itemsHdr'},'② 型式・シリーズを選択');
+  makerBox.append(el('div',{class:'makerHdr'},el('span',null,'① メーカーを選択'),el('span',{style:{fontSize:'10px',color:'#aab4be',fontWeight:'normal'}},'切替で型式一覧を更新')),makerTabs);
+  const midCol=el('div',{class:'mid'},makerBox,itemsHdr,items);
   const rating=el('select'),size=el('select'),size2=el('select'),viewS=el('select'),len=el('input',{type:'number',step:'any',min:1}),wid=el('input',{type:'number',step:'any',min:1});
   const lblLen=el('label',null,'長さ'),lblWid=el('label',null,'幅');
   const rbO=el('input',{type:'radio',name:'pkind',checked:!last.Symbol}),rbS=el('input',{type:'radio',name:'pkind',checked:!!last.Symbol});
   const pv=el('canvas',{width:520,height:300,style:{width:'100%',height:'100%',display:'block'}}),pvw=el('div',{class:'pvw'},pv),info=el('div',{class:'info'});
   const fillSel=(s,list,keep,pref)=>{s.innerHTML='';for(const v of list)s.appendChild(el('option',{value:v},v));if(keep&&list.includes(keep))s.value=keep;else if(pref&&list.includes(pref))s.value=pref;else if(list.length)s.value=list[0];};
-  const spec=()=>({Category:cat,Item:item,Rating:rating.value||'10K',Size:size.value||'',Size2:size2.value||'',View:viewS.value||'正面図',Symbol:rbS.checked&&!rbS.disabled,Length:len.disabled?0:(parseFloat(len.value)||0),Width:wid.disabled?0:(parseFloat(wid.value)||0)});
+  const spec=()=>({Category:cat,Maker:cat===CAT_MAKER_VALVE?maker:'',Item:item,Rating:rating.value||'10K',Size:size.value||'',Size2:size2.value||'',View:viewS.value||'正面図',Symbol:rbS.checked&&!rbS.disabled,Length:len.disabled?0:(parseFloat(len.value)||0),Width:wid.disabled?0:(parseFloat(wid.value)||0)});
   function regen(){if(!item||!size.value){cur=null;info.textContent='この条件で作図できる寸法データがありません。';drawThumb(pv,null);return;}
     cur=PG.Make(spec());info.textContent=(cur.name?'ブロック名: '+cur.name+'\n\n':'')+cur.info+(rbS.checked&&!rbS.disabled?'\n\n挿入尺度 = 図面の尺度（1:'+doc.st.scaleN+'）':'');
     const r=pvw.getBoundingClientRect();if(r.width>10){pv.width=Math.round(r.width);pv.height=Math.round(r.height);}drawThumb(pv,cur.name?cur.ents:null,{pad:20});}
-  function fillRatings(){const list=partRatings(cat,item);fillSel(rating,list,rating.value||last.Rating,'10K');rating.disabled=list.length<=1||cat==='突合せ溶接継手'||cat==='ねじ込み継手';}
+  function fillMakers(){const isM=cat===CAT_MAKER_VALVE;makerBox.classList.toggle('on',isM);itemsHdr.classList.toggle('on',isM);
+    if(!isM)return;
+    const list=makerValveMakers();if(!list.includes(maker))maker=list.includes('KITZ')?'KITZ':(list[0]||'');
+    makerTabs.innerHTML='';
+    for(const mk of list){const b=el('button',{type:'button',class:'mkBtn'+(mk===maker?' on':'')},mk);
+      b.onmousedown=ev=>ev.preventDefault();
+      b.onclick=()=>{if(maker===mk)return;maker=mk;buildItems();};
+      makerTabs.appendChild(b);}}
+  function fillRatings(){const list=partRatings(cat,item,maker);fillSel(rating,list,rating.value||last.Rating,'10K');rating.disabled=list.length<=1||cat==='突合せ溶接継手'||cat==='ねじ込み継手';}
   function fillViews(){const v=partViews(cat,item);fillSel(viewS,v,viewS.value||last.View);viewS.disabled=v.length<=1;rbS.disabled=!partHasSymbol(cat);if(rbS.disabled&&rbS.checked)rbO.checked=true;}
-  function fillSizes(){fillSel(size,partSizes(cat,item,rating.value),size.value||last.Size,'50A');fillSize2();lblItem.textContent=item?cat+'  ／  '+partDisplayName(item):'';}
+  function fillSizes(){fillSel(size,partSizes(cat,item,rating.value,maker),size.value||last.Size,'50A');fillSize2();
+    const head=cat===CAT_MAKER_VALVE?(cat+'  ／  '+maker):cat;
+    lblItem.textContent=item?head+'  ／  '+partDisplayName(item):'';}
   function fillSize2(){const l=partSizes2(cat,item,size.value);fillSel(size2,l,size2.value||last.Size2);if(l.length&&!l.includes(size2.value))size2.value=l[l.length-1];size2.disabled=!twoSizes(item);}
   function resetLen(){const ll=lengthLabel(cat,item),wl=widthLabel(cat,item);lblLen.textContent=ll||'長さ';lblWid.textContent=wl||'幅';len.disabled=!ll;wid.disabled=!wl;
     len.value=ll?defaultLength(item,size.value):'';wid.value=wl?defaultWidth(item):'';len.step=item==='六角ボルト'||item==='Uボルト'?5:100;}
-  function buildItems(){items.innerHTML='';fillRatings();const rt=rating.value;
-    for(const it of partItems(cat)){const r2=isNewCat(cat)?partRatings(cat,it)[0]:rt,sz=partSizes(cat,it,r2),c=el('canvas',{width:70,height:62}),d=el('div',{class:'it'+(it===item?' on':''),title:partDisplayName(it)},c,partDisplayName(it));
-      if(sz.length){const vs=partViews(cat,it);const sp={Category:cat,Item:it,Rating:r2,View:vs[0],Size:sz.includes('50A')?'50A':sz[Math.floor(sz.length/2)],Symbol:false,Length:it==='エキスパンドメタル'?300:0,Width:it==='エキスパンドメタル'?200:0};
+  function buildItems(){fillMakers();items.innerHTML='';const mk=maker;const list=partItems(cat,mk);
+    if(!list.includes(item))item=list[0];
+    fillRatings();const rt=rating.value;
+    for(const it of list){const r2=isNewCat(cat)?partRatings(cat,it,mk)[0]:(cat===CAT_MAKER_VALVE?partRatings(cat,it,mk)[0]:rt);
+      const sz=partSizes(cat,it,r2,mk),c=el('canvas',{width:70,height:62}),d=el('div',{class:'it'+(it===item?' on':''),title:partDisplayName(it)},c,partDisplayName(it));
+      if(sz.length){const vs=partViews(cat,it);const sp={Category:cat,Maker:mk,Item:it,Rating:r2,View:vs[0],Size:sz.includes('50A')?'50A':sz[Math.floor(sz.length/2)],Symbol:false,Length:it==='エキスパンドメタル'?300:0,Width:it==='エキスパンドメタル'?200:0};
         const i2=PD.Sizes.indexOf(sp.Size);sp.Size2=i2>0?PD.Sizes[i2-1]:sp.Size;const r=PG.Make(sp);drawThumb(c,r.name?r.ents:null,{pad:4});}
       else d.style.opacity=0.4;
       d.onclick=()=>{item=it;for(const x of items.children)x.classList.remove('on');d.classList.add('on');fillRatings();fillViews();fillSizes();resetLen();regen();};items.appendChild(d);}
-    if(!partItems(cat).includes(item))item=partItems(cat)[0];fillRatings();fillViews();fillSizes();resetLen();if(last.Item===item&&last.Length&&!len.disabled)len.value=last.Length;if(last.Item===item&&last.Width&&!wid.disabled)wid.value=last.Width;regen();}
+    fillRatings();fillViews();fillSizes();resetLen();if(last.Item===item&&last.Length&&!len.disabled)len.value=last.Length;if(last.Item===item&&last.Width&&!wid.disabled)wid.value=last.Width;regen();}
   PART_CATS.forEach(c=>{const d=el('div',{class:'cat'+(c===cat?' on':'')},c);d.onclick=()=>{cat=c;for(const x of cats.children)x.classList.remove('on');d.classList.add('on');buildItems();};cats.appendChild(d);});
   rating.onchange=()=>{fillSizes();regen();};size.onchange=()=>{fillSize2();if(item==='六角ボルト'||item==='Uボルト')resetLen();regen();};size2.onchange=regen;viewS.onchange=regen;len.oninput=regen;wid.oninput=regen;rbO.onchange=regen;rbS.onchange=regen;
   const opts=el('div',{class:'opts'},el('label',null,'規格'),rating,el('label',null,'図'),viewS,el('label',null,'呼び径'),size,el('label',null,'小径側'),size2,lblLen,len,lblWid,wid,
     el('label',null,'種類'),el('div',{style:{gridColumn:'2/5'}},el('label',null,rbO,' 外形図（実寸）'),'　',el('label',null,rbS,' P&IDシンボル（用紙上の大きさ×図面尺度）')));
-  const body=el('div',{class:'parts'},cats,items,el('div',{class:'right'},lblItem,opts,pvw,info));
-  modal('部品作図（JIS寸法のブロックを配置）',body,[{label:'部品データ（CSV）…',action:()=>partsCsvDialog().then(ch=>{if(ch)buildItems();})},{label:'配置',value:'ok',primary:true},{label:'キャンセル',value:null}],{width:1180,onOpen:()=>setTimeout(buildItems,0)}).then(v=>{
+  const body=el('div',{class:'parts'},cats,midCol,el('div',{class:'right'},lblItem,opts,pvw,info));
+  modal('部品ライブラリ（JIS・メーカー寸法のブロックを配置）',body,[{label:'部品データ（CSV）…',action:()=>partsCsvDialog().then(ch=>{if(ch)buildItems();})},{label:'配置',value:'ok',primary:true},{label:'キャンセル',value:null}],{width:1180,onOpen:()=>setTimeout(buildItems,0)}).then(v=>{
     if(v!=='ok')return;if(!cur||!cur.name){hist('  作図できる条件を選んでください');return;}const sp=spec();partsDialog.last=sp;
     if(!doc.blocks[cur.name]){doc.blocks[cur.name]={base:P(0,0),ents:cur.ents};blockVer++;}
     const sc=sp.Symbol?doc.st.scaleN:1;hist('  '+cur.info.split('\n')[0]);startCmd(new InsertBlockCmd(cur.name,sc,sc,0));});}
@@ -4475,7 +5231,7 @@ function buildSvg(o){
         else if(it.k==='XL'){const u=P(Math.cos(it.a),Math.sin(it.a)),c0=add(it.p,mul(u,dot(sub(P(cx,cy),it.p),u))),D=(pw+ph)/k;const a=sub(c0,mul(u,D)),b=add(c0,mul(u,D));parts.push('<line x1="'+F(X(a.x))+'" y1="'+F(Y(a.y))+'" x2="'+F(X(b.x))+'" y2="'+F(Y(b.y))+'"'+st+'/>');}
         else if(it.k==='T'){const px=it.h*k,wf=(it.wf&&it.wf>0)?it.wf:1;let dy=0;if(it.va===2)dy=px/2;else if(it.va===3)dy=px;
           const scTf=Math.abs(wf-1)>1e-6?' scale('+F(wf)+' 1)':'';
-          parts.push('<text transform="translate('+F(X(it.p.x))+' '+F(Y(it.p.y))+') rotate('+F(-(it.rot||0)*R2D)+')'+scTf+'" y="'+F(dy)+'" font-size="'+F(px/0.75)+'" text-anchor="'+['start','middle','end'][it.ha||0]+'" fill="'+col+'" font-family=\'MS Gothic, Yu Gothic, sans-serif\'>'+esc(it.s)+'</text>');}
+          parts.push('<text transform="translate('+F(X(it.p.x))+' '+F(Y(it.p.y))+') rotate('+F(-(it.rot||0)*R2D)+')'+scTf+'" y="'+F(dy)+'" font-size="'+F(px/0.75)+'" text-anchor="'+['start','middle','end'][it.ha||0]+'" fill="'+col+'" font-family=\''+resolveFontCss(it.font).replace(/"/g,'')+'\'>'+esc(it.s)+'</text>');}
       }}}
   let content=parts.join('');
   if(o.area==='win'&&plotWin){
