@@ -194,7 +194,7 @@ table.lt input[type=text]{width:150px}
    ・外部ライブラリなし、ネットワーク通信なし（CSPで禁止）
    ・ファイルの読み書きはユーザーが選んだファイルのみ
    ===================================================================== */
-const REV = 56;
+const REV = 62;
 const FONT_LIST = [
   {id:'MS Gothic',label:'ＭＳ ゴシック（CAD標準）',css:'"MS Gothic","Yu Gothic","Meiryo",monospace'},
   {id:'MS Mincho',label:'ＭＳ 明朝',css:'"MS Mincho","Yu Mincho","Hiragino Mincho ProN",serif'},
@@ -402,14 +402,95 @@ function fixBlockCenterHiddenColor(){
   }
   if(ch)blockVer++;
 }
+function isDimBlkInsert(e){return !!(e&&e.t==='insert'&&/^\*D/i.test(e.name||''));}
+function dimBlkTargetTextH(e){
+  const S2=dimSt(e);
+  return S2.th;
+}
+function dimBlkTargetArrow(e){
+  const S2=dimSt(e);
+  return S2.asz;
+}
 function expandInsert(e,depth){
   depth=depth||0;
-  const key=e.name+'|'+e.p.x+'|'+e.p.y+'|'+e.sx+'|'+e.sy+'|'+e.rot+'|'+e.layer+'|'+e.color+'|'+e.lt+'|'+blockVer;
+  const isDimB=isDimBlkInsert(e);
+  const S2=isDimB?dimSt(e):null;
+  const dimSig=isDimB?('|'+S2.styleName+'|'+S2.ds+'|'+S2.th+'|'+S2.asz):'';
+  const key=e.name+'|'+e.p.x+'|'+e.p.y+'|'+e.sx+'|'+e.sy+'|'+e.rot+'|'+e.layer+'|'+e.color+'|'+e.lt+dimSig+'|'+blockVer;
   const c=xcache.get(e);if(c&&c.key===key)return c.list;
   const b=doc.blocks[e.name],out=[];
   if(b&&depth<8){
+    // 寸法匿名ブロック(*D)の場合、元の文字高さ・矢印サイズから倍率比を算出して連動させる
+    let textScaleRatio=1,arrowScaleRatio=1;
+    if(isDimB&&S2){
+      const origTxt=b.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+      if(origTxt&&origTxt.h>1e-9&&S2.th>1e-6)textScaleRatio=S2.th/origTxt.h;
+      const origSolid=b.ents.find(x=>x.t==='solid'&&Array.isArray(x.pts)&&x.pts.length>=3);
+      if(origSolid){
+        const p0=origSolid.pts[0],p1=origSolid.pts[1],p2=origSolid.pts[2];
+        const origAsz=Math.max(dist(p0,p1),dist(p0,p2),dist(p1,p2));
+        if(origAsz>1e-9)arrowScaleRatio=S2.asz/origAsz;
+      }else{
+        arrowScaleRatio=textScaleRatio;
+      }
+    }
     const sx=e.sx||1,sy=e.sy||1,rot=e.rot||0;
     for(const c0 of b.ents){const ch=clone(c0);
+      if(isDimB&&S2){
+        if((ch.t==='text'||ch.t==='mtext')&&ch.h>0){
+          const oldH=ch.h;
+          if(Math.abs(textScaleRatio-1)>1e-6){
+            ch.h=+(ch.h*textScaleRatio).toFixed(6);
+            if(ch.w>0)ch.w=+(ch.w*textScaleRatio).toFixed(6);
+          }
+          // 寸法線と文字が重ならないように自動位置補正
+          const ta=readableAng(ch.rot||0);
+          ch.rot=ta;
+          const tu=P(Math.cos(ta),Math.sin(ta)),tn=P(-tu.y,tu.x);
+          const parLines=b.ents.filter(x=>x.t==='line'&&dist(x.a,x.b)>1e-6&&Math.abs(cross(unit(sub(x.b,x.a)),tu))<0.05);
+          if(parLines.length){
+            // 文字位置に最も近い寸法線を探す
+            let bestLn=parLines[0],bestNd=Infinity;
+            for(const ln of parLines){
+              const nd=Math.abs(dot(sub(ch.p,ln.a),tn));
+              if(nd<bestNd){bestNd=nd;bestLn=ln;}
+            }
+            const signedDist=dot(sub(ch.p,bestLn.a),tn);
+            // 現在の文字下端が寸法線からどれだけ離れているかを計算
+            // (va: 0=ベースライン, 1=下, 2=中央, 3=上)
+            const va=ch.t==='mtext'?3:(ch.va||0);
+            const bottomOff=va===2?-ch.h*0.42:(va===3?-ch.h*0.88:-ch.h*0.05);
+            const curBottomDist=signedDist+bottomOff;
+            const minClearance=S2.gap*0.75+ch.h*0.04;
+            // 文字が寸法線の上側にある（または中央付近で重なっている）場合は、下端が寸法線から minClearance 浮く位置へ押し上げる
+            if(signedDist>=-oldH*0.6&&curBottomDist<minClearance){
+              const shift=minClearance-curBottomDist;
+              ch.p=add(ch.p,mul(tn,shift));
+            }
+          }
+        }else if(ch.t==='solid'&&Array.isArray(ch.pts)&&ch.pts.length>=3&&Math.abs(arrowScaleRatio-1)>1e-6){
+          // 矢印の先端（二等辺三角形の頂点）を基準に拡大縮小
+          const pts=ch.pts;
+          let tipIdx=0,bestD=Infinity;
+          for(let i=0;i<pts.length;i++){
+            const dSum=pts.reduce((acc,q,j)=>acc+(i===j?0:dist(pts[i],q)),0);
+            if(dSum>0&&Math.abs(dist(pts[i],pts[(i+1)%pts.length])-dist(pts[i],pts[(i+pts.length-1)%pts.length]))<bestD){
+              bestD=Math.abs(dist(pts[i],pts[(i+1)%pts.length])-dist(pts[i],pts[(i+pts.length-1)%pts.length]));
+              tipIdx=i;
+            }
+          }
+          const tip=pts[tipIdx];
+          xform(ch,{kind:'scale',c:tip,f:arrowScaleRatio});
+        }else if(ch.t==='line'&&Math.abs(arrowScaleRatio-1)>1e-6){
+          // 建築ティックや開いた矢印の短い線分（元の矢印サイズに近い長さの斜線）も矢印倍率で拡大縮小
+          const L=dist(ch.a,ch.b);
+          const origTxt=b.ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+          const refLen=origTxt?origTxt.h*1.6:0;
+          if(refLen>0&&L>1e-9&&L<=refLen){
+            xform(ch,{kind:'scale',c:mid(ch.a,ch.b),f:arrowScaleRatio});
+          }
+        }
+      }
       xform(ch,{kind:'move',d:P(-b.base.x,-b.base.y)});
       if(sx!==1||sy!==1){if(Math.abs(sx-sy)<1e-12&&sx>0)xform(ch,{kind:'scale',c:P(0,0),f:sx});else xform(ch,{kind:'sxy',sx,sy});}
       if(rot)xform(ch,{kind:'rot',c:P(0,0),a:rot});
@@ -451,13 +532,13 @@ function dimInfo(e){
 function dimRawText(e){const pre=e.pre||'',suf=e.suf||'';if(e.txt&&e.txt!=='')return e.txt.indexOf('<>')>=0?e.txt:(pre+e.txt+suf);if(pre||suf)return pre+'<>'+suf;return '';}
 function dimText(e,val,prefix){const dec=dimSt(e).dec;const v=(prefix||'')+fmtNum(val,dec);const pre=e.pre||'',suf=e.suf||'';if(e.txt&&e.txt!=='')return e.txt.indexOf('<>')>=0?e.txt.replace('<>',v):(pre+e.txt+suf);return pre+v+suf;}
 function dimDefaultTextPos(e){
-  const S2=dimSt(e);
-  if(e.t==='dim'){const I=dimInfo(e),ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta));return add(mid(I.d1,I.d2),mul(tn,S2.th*0.35));}
+  const S2=dimSt(e),clr=S2.gap*0.85+S2.th*0.05;
+  if(e.t==='dim'){const I=dimInfo(e),ta=readableAng(I.ang),tn=P(-Math.sin(ta),Math.cos(ta));return add(mid(I.d1,I.d2),mul(tn,clr));}
   if(e.t==='rdim'){const a=dist(e.c,e.p)>1e-12?angOf(e.c,e.p):0,u=P(Math.cos(a),Math.sin(a)),s=dimText(e,e.dia?2*e.r:e.r,e.dia?'φ':'R'),tw=textW(s,S2.th,1,e.font),dp=dist(e.c,e.p),right=u.x>=0?1:-1;
-    if(dp>e.r)return add(e.p,P(right*(tw/2+S2.gap),S2.gap));
-    const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));return add(e.p,mul(tn,S2.th*0.35));}
+    if(dp>e.r)return add(e.p,P(right*(tw/2+S2.gap),clr));
+    const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));return add(e.p,mul(tn,clr));}
   if(e.t==='adim'){const sp=arcSpan(e.a0,e.a1),am=e.a0+sp/2,ta0=normA(am-Math.PI/2),ta=readableAng(ta0),flip=Math.abs(normA(ta-ta0+1e-9))>1e-6;
-    return polar(e.c,am,e.r+S2.th*(flip?1.35:0.35));}
+    return polar(e.c,am,e.r+(flip?S2.th+clr:clr));}
   return P(0,0);
 }
 function dimTextPos(e){return e.tp?P(e.tp.x,e.tp.y):dimDefaultTextPos(e);}
@@ -499,13 +580,13 @@ function rdimItems(e){
     out.push({k:'L',pts:[start,e.p,add(e.p,P(right*(tw+S2.gap*2),0))]});
     arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
     if(e.dia)arrowItems(out,polar(e.c,a+Math.PI,e.r),u,S2.asz,S2.type);
-    out.push({k:'T',p:add(e.p,P(right*(tw/2+S2.gap),S2.gap)),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
+    out.push({k:'T',p:add(e.p,P(right*(tw/2+S2.gap),S2.gap*0.85+S2.th*0.05)),h:S2.th,rot:0,s,ha:1,va:0,font:e.font});
   }else{// 内側：中心（直径は反対側）から円周へ
     const start=e.dia?polar(e.c,a+Math.PI,e.r):e.c;
     out.push({k:'L',pts:[start,pe]});arrowItems(out,pe,mul(u,-1),S2.asz,S2.type);
     if(e.dia)arrowItems(out,start,u,S2.asz,S2.type);
     const ta=readableAng(a),tn=P(-Math.sin(ta),Math.cos(ta));
-    out.push({k:'T',p:add(e.p,mul(tn,S2.th*0.35)),h:S2.th,rot:ta,s,ha:1,va:0,font:e.font});
+    out.push({k:'T',p:add(e.p,mul(tn,S2.gap*0.85+S2.th*0.05)),h:S2.th,rot:ta,s,ha:1,va:0,font:e.font});
   }
   return out;
 }
@@ -2668,7 +2749,7 @@ function buildDimStyleBox(){
   dsSel.onchange=()=>{
     const v=dsSel.value;
     if(!v)return;
-    const dimTargets=[...sel].filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+    const dimTargets=[...sel].filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e)));
     if(dimTargets.length){
       pushUndo();
       for(const e of dimTargets){e.dimStyle=v;delete e.dimScale;}
@@ -2691,7 +2772,7 @@ function buildDimStyleBox(){
 function refreshDimStyleUI(){
   ensureDocDimStyles(doc);
   const dsSel=document.getElementById('pdimstyle');if(!dsSel)return;
-  const dimTargets=[...sel].filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+  const dimTargets=[...sel].filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e)));
   let curV=doc.curDimStyle;
   if(dimTargets.length){
     const first=dimTargets[0].dimStyle||doc.curDimStyle;
@@ -2734,8 +2815,8 @@ function dimStyleDialog(){
     f.dimArrowPaper.value=s.dimArrowPaper;
     f.arrowType.value=String(s.arrowType===0?0:1);
     f.dimDec.value=String(clamp(parseInt(s.dimDec)||0,0,3));
-    const usedCnt=doc.ents.filter(e=>['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name).length;
-    const ovCnt=doc.ents.filter(e=>['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name&&e.dimScale>0).length;
+    const usedCnt=doc.ents.filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===s.name).length;
+    const ovCnt=doc.ents.filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===s.name&&e.dimScale>0).length;
     countBadge.textContent='このスタイルを使用中の寸法: '+usedCnt+'個'+(ovCnt?'（うち個別尺度付き '+ovCnt+'個）':'');
   };
   const saveFields=()=>{
@@ -2747,7 +2828,7 @@ function dimStyleDialog(){
     s.dimDec=clamp(parseInt(f.dimDec.value)||0,0,3);
     if(f.clearOv.checked){
       for(const e of doc.ents){
-        if(['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===s.name){
+        if((['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===s.name){
           delete e.dimScale;
         }
       }
@@ -3092,7 +3173,7 @@ function settingsDialog(dimFocus){
     const curDs=getDimStyle(targetStyleName,doc);
     curDs.dimScale=nv.dimScale;curDs.dimTextPaper=nv.dimTextPaper;curDs.dimArrowPaper=nv.dimArrowPaper;curDs.arrowType=nv.arrowType;curDs.dimDec=nv.dimDec;
     syncStWithCurDimStyle(doc);
-    for(const e of doc.ents){if(['dim','rdim','adim','leader'].includes(e.t)&&(e.dimStyle||'Standard')===curDs.name)delete e.dimScale;}
+    for(const e of doc.ents){if((['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))&&(e.dimStyle||'Standard')===curDs.name)delete e.dimScale;}
     hist('  図面設定を変更しました（図面尺度 1:'+nv.scaleN+'、寸法スタイル: '+curDs.name+' ×'+nv.dimScale+'）');changed();refreshDimStyleUI();});
 }
 function osnapDialog(){const f={};const body=el('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px 20px'}},
@@ -3286,6 +3367,7 @@ function propsDialog(items){
 function renderPropPanel(){
   const pp=document.getElementById('propPanel');
   if(!pp||!propPanelOpen)return;
+  if(!pp._keyGuard){pp._keyGuard=true;pp.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key==='Escape')ev.stopPropagation();});}
   pp.innerHTML='';
   const closeBtn=el('button',{class:'ppX',title:'閉じる (Ctrl+1)',onclick:()=>{togglePropPanel(false);refocus();}},'×');
   pp.appendChild(el('div',{class:'ppH'},el('span',null,'プロパティ'),closeBtn));
@@ -3319,7 +3401,7 @@ function renderPropPanel(){
   }},(!same('lt')?[el('option',{value:'',selected:true},'（いろいろ）')]:[]).concat([el('option',{value:'BYLAYER',selected:same('lt')&&!items[0].lt},'ByLayer')]).concat(LT_NAMES.map(n=>el('option',{value:n,selected:same('lt')&&items[0].lt===n},LTYPES[n].jp))));
   const grpIds=[...new Set(items.map(e=>e.grp).filter(Boolean))];
   const grpLbl=grpIds.length===1&&items.every(e=>e.grp===grpIds[0])?('グループ #'+grpIds[0]+'（'+items.length+'個）'):(grpIds.length?'一部グループ化':'なし');
-  rows.push(el('div',{class:'sec'},one?(TYPE_JP[one.t]+(one.grp?'（グループ #'+one.grp+'）':'')):items.length+'個のオブジェクト選択中'),el('label',null,'画層'),f.layer,el('label',null,'色'),f.color,el('label',null,'線種'),f.lt,el('label',null,'グループ'),el('span',null,grpLbl));
+  rows.push(el('div',{class:'sec'},one?((isDimBlkInsert(one)?'寸法（ブロック '+one.name+'）':TYPE_JP[one.t])+(one.grp?'（グループ #'+one.grp+'）':'')):items.length+'個のオブジェクト選択中'),el('label',null,'画層'),f.layer,el('label',null,'色'),f.color,el('label',null,'線種'),f.lt,el('label',null,'グループ'),el('span',null,grpLbl));
   const textTargets=items.filter(e=>['text','mtext','dim','rdim','adim'].includes(e.t));
   if(textTargets.length){
     const sameF=textTargets.every(e=>(e.font||'')===(textTargets[0].font||''));
@@ -3334,24 +3416,77 @@ function renderPropPanel(){
     );
     rows.push(el('label',null,'フォント'),f.font);
   }
-  const dimTargets=items.filter(e=>['dim','rdim','adim','leader'].includes(e.t));
+  const isDimBlockInsert=e=>e&&e.t==='insert'&&/^\*D/i.test(e.name||'');
+  const dimTargets=items.filter(e=>(['dim','rdim','adim','leader'].includes(e.t)||isDimBlkInsert(e))||isDimBlockInsert(e));
   if(dimTargets.length){
     ensureDocDimStyles(doc);
-    const sameDs=dimTargets.every(e=>(e.dimStyle||doc.curDimStyle)===(dimTargets[0].dimStyle||doc.curDimStyle));
-    const curDsName=sameDs?(dimTargets[0].dimStyle||doc.curDimStyle):'__MIX__';
+    for(const e of dimTargets){
+      if(e.dimStyle&&!doc.dimStyles.some(x=>x.name===e.dimStyle)){
+        doc.dimStyles.push(newDimStyle(e.dimStyle,{dimScale:doc.st.dimScale,dimTextPaper:doc.st.dimTextPaper,dimArrowPaper:doc.st.dimArrowPaper,arrowType:doc.st.arrowType,dimDec:doc.st.dimDec}));
+      }
+    }
+    const getEntDsName=e=>e.dimStyle||doc.curDimStyle||'Standard';
+    const sameDs=dimTargets.every(e=>getEntDsName(e)===getEntDsName(dimTargets[0]));
+    const curDsName=sameDs?getEntDsName(dimTargets[0]):'__MIX__';
+    const convertDimBlockIfNeeded=(e,styName)=>{
+      if(!isDimBlockInsert(e))return e;
+      const B=doc.blocks[e.name];
+      const exp=expandInsert(e);
+      const bLines=exp.filter(x=>x.t==='line');
+      const bTexts=exp.filter(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+      if(bLines.length>=3&&bTexts.length>=1){
+        const t0=bTexts[0],ta=t0.rot||0,u=P(Math.cos(ta),Math.sin(ta)),n=P(-u.y,u.x);
+        const par=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(cross(unit(sub(ln.b,ln.a)),u))<0.05);
+        const perp=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(dot(unit(sub(ln.b,ln.a)),u))<0.05);
+        if(par.length>=1&&perp.length>=2){
+          par.sort((a,b)=>dist(b.a,b.b)-dist(a.a,a.b));
+          const dl=par[0],p3=mid(dl.a,dl.b);
+          const pickEnd=ln=>Math.abs(dot(sub(ln.a,p3),n))>Math.abs(dot(sub(ln.b,p3),n))?ln.a:ln.b;
+          perp.sort((a,b)=>dot(mid(a.a,a.b),u)-dot(mid(b.a,b.b),u));
+          const p1=pickEnd(perp[0]),p2=pickEnd(perp[perp.length-1]);
+          const de={t:'dim',layer:e.layer,dimStyle:styName,p1,p2,p3,ang:ta,aligned:false,txt:''};
+          if(e.color!=null)de.color=e.color;
+          if(e.lt)de.lt=e.lt;
+          if(t0.p)de.tp=P(t0.p.x,t0.p.y);
+          const idx=doc.ents.indexOf(e);
+          if(idx>=0)doc.ents[idx]=de;
+          sel.delete(e);sel.add(de);
+          return de;
+        }
+      }
+      e.dimStyle=styName;
+      return e;
+    };
     f.dimStyle=el('select',{onchange:()=>{
       if(f.dimStyle.value==='__MIX__')return;
       if(f.dimStyle.value==='__MANAGE__'){dimStyleDialog();return;}
-      commit(()=>{for(const e of dimTargets){e.dimStyle=f.dimStyle.value;delete e.dimScale;}});
+      const nextSty=f.dimStyle.value;
+      commit(()=>{for(const e of dimTargets){e.dimStyle=nextSty;delete e.dimScale;}});
       refreshDimStyleUI();
     }},
       (curDsName==='__MIX__'?[el('option',{value:'__MIX__',selected:true},'（いろいろ）')]:[])
       .concat(doc.dimStyles.map(s=>el('option',{value:s.name,selected:curDsName===s.name},s.name+'（×'+s.dimScale+'）')))
       .concat([el('option',{value:'__MANAGE__'},'寸法スタイル管理…')])
     );
-    rows.push(el('label',null,'寸法スタイル'),f.dimStyle);
+    const styRowNode=curDsName!=='__MIX__'
+      ?el('div',{style:{display:'flex',gap:'4px'}},f.dimStyle,el('button',{type:'button',class:'b',style:{minWidth:'42px',height:'22px',padding:'0 4px',fontSize:'10px'},title:'この寸法スタイルの設定を編集',onclick:()=>dimStyleDialog()},'編集'))
+      :f.dimStyle;
+    rows.push(el('label',null,'寸法スタイル'),styRowNode);
 
-    const effScales=dimTargets.map(e=>dimSt(e).ds);
+    if(curDsName!=='__MIX__'){
+      const styObj=getDimStyle(curDsName,doc);
+      rows.push(el('label',null,'スタイル詳細'),el('span',{style:{color:'#9aa5b4',fontSize:'11px'}},'尺度 ×'+styObj.dimScale+' / 文字 '+styObj.dimTextPaper+'mm / 矢印 '+styObj.dimArrowPaper+'mm'));
+    }
+
+    const getEffScale=e=>{
+      if(isDimBlockInsert(e)){
+        const tEnt=expandInsert(e).find(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+        const basePaper=getDimStyle(getEntDsName(e),doc).dimTextPaper||2.5;
+        return tEnt?+(tEnt.h/basePaper).toFixed(4):dimSt(e).ds;
+      }
+      return dimSt(e).ds;
+    };
+    const effScales=dimTargets.map(getEffScale);
     const sameSc=effScales.every(v=>Math.abs(v-effScales[0])<1e-6);
     const hasOv=dimTargets.some(e=>e.dimScale>0);
     const scInp=el('input',{type:'number',step:'any',min:0.0001,value:sameSc?+effScales[0].toFixed(6):'',placeholder:sameSc?'':'（いろいろ）'});
@@ -3360,14 +3495,15 @@ function renderPropPanel(){
       if(isFinite(v)&&v>0){
         commit(()=>{
           for(const e of dimTargets){
-            const baseDs=getDimStyle(e.dimStyle,doc).dimScale;
+            const styNm=getEntDsName(e);
+            const baseDs=getDimStyle(styNm,doc).dimScale;
             if(Math.abs(v-baseDs)<1e-6)delete e.dimScale;
             else e.dimScale=v;
           }
         });
       }else renderPropPanel();
     };
-    scInp.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();scInp.blur();refocus();}};
+    scInp.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();ev.stopPropagation();scInp.blur();refocus();}};
     const scWrap=hasOv
       ?el('div',{style:{display:'flex',gap:'4px'}},scInp,el('button',{type:'button',class:'b',style:{minWidth:'42px',height:'22px',padding:'0 4px',fontSize:'10px'},title:'スタイルの既定尺度に戻す',onclick:()=>commit(()=>{for(const e of dimTargets)delete e.dimScale;})},'標準'))
       :scInp;
@@ -3657,7 +3793,7 @@ function dxfLoad(text){
           if(X){const apa=normA(angOf(X,ap)),t1=angOf(a1,b1),t2=angOf(a2,b2);const rays=[[normA(t1),a1,b1],[normA(t1+Math.PI),a1,b1],[normA(t2),a2,b2],[normA(t2+Math.PI),a2,b2]].sort((p,q)=>p[0]-q[0]);
             let k=3;for(let j=0;j<4;j++)if(rays[j][0]<=apa)k=j;const r0=rays[k],r1=rays[(k+1)%4];const reach=ray=>{const u=P(Math.cos(ray[0]),Math.sin(ray[0]));return Math.max(0,dot(sub(ray[1],X),u),dot(sub(ray[2],X),u));};
             pushE(tmp,applyPS({t:'adim',c:X,a0:r0[0],a1:r1[0],r:dist(X,ap),d0:reach(r0),d1:reach(r1),txt}),L,r);break;}}
-        const nm=(gv(r,2,'')||'').trim();if(R.blocks[nm]){usedNames.add(nm);pushE(tmp,{t:'insert',name:nm,p:P(0,0),sx:1,sy:1,rot:0},L,r);}break;}
+        const nm=(gv(r,2,'')||'').trim();if(R.blocks[nm]){usedNames.add(nm);pushE(tmp,{t:'insert',name:nm,dimStyle:dsName,p:P(0,0),sx:1,sy:1,rot:0},L,r);}break;}
       case 'INSERT':{const nm=(gv(r,2,'')||'').trim();if(!R.blocks[nm])break;usedNames.add(nm);const sx=gn(r,41,1),sy=gn(r,42,1),rot=gn(r,50,0)*D2R,pos=P(gn(r,10,0),gn(r,20,0));
         const nc=Math.max(1,gn(r,70,1)),nr=Math.max(1,gn(r,71,1)),csp=gn(r,44,0),rsp=gn(r,45,0);
         for(let ci=0;ci<nc;ci++)for(let ri=0;ri<nr;ri++){const off=rotP(P(ci*csp,ri*rsp),P(0,0),rot);pushE(tmp,{t:'insert',name:nm,p:add(pos,off),sx,sy:sy||sx,rot},L,r);}break;}
@@ -3717,6 +3853,7 @@ function dxfLoad(text){
   for(const c of comments){const a=c.split('|');
     if(a[0]==='KARUCAD_DIMSTYLES'&&a[1]){try{const p=JSON.parse(decodeURIComponent(a[1]));if(Array.isArray(p.list)&&p.list.length)dxfDimStyles=p.list.map(x=>newDimStyle(x.name,x));if(p.cur)curDStyle=p.cur;}catch(_){}}
     else if(a[0]==='KARUCAD_DIMSCALE_OV'&&a[1]){for(const pair of a[1].split(',')){const sep=pair.indexOf(':');if(sep>0){const ii=+pair.slice(0,sep),sc=+pair.slice(sep+1);if(out[ii]&&sc>0)out[ii].dimScale=sc;}}}}
+  for(const s of dxfDimStyles){if(!(s.dimScale>0))s.dimScale=st.dimScale||100;if(!(s.dimTextPaper>0))s.dimTextPaper=st.dimTextPaper||2.5;if(!(s.dimArrowPaper>0))s.dimArrowPaper=st.dimArrowPaper||2.5;}
   for(const e of out){if(e.dimStyle&&!dxfDimStyles.some(x=>x.name===e.dimStyle))dxfDimStyles.push(newDimStyle(e.dimStyle,{dimScale:st.dimScale,dimTextPaper:st.dimTextPaper,dimArrowPaper:st.dimArrowPaper,arrowType:st.arrowType,dimDec:st.dimDec}));}
   return {ents:out,blocks,layers,st,dimStyles:dxfDimStyles,curDimStyle:curDStyle,stats,nextGrp:maxGrp+1};
 }
@@ -3783,7 +3920,7 @@ function dwgLoadPreR13(buf){
         case 13:if(stopAtEndblk)return {p:end,base};break;
         case 14:{const bi=US(q);q+=2;const ip=pt();let sx=1,sy=1,rot=0;if(opts&1){sx=RD(q);q+=8;}if(opts&2){sy=RD(q);q+=8;}if(opts&4){rot=RD(q);q+=8;}
           const nm=blockNames[bi];if(nm!=null)push({t:'insert',name:nm,p:ip,sx:sx||1,sy:sy||1,rot});else skip('不明なブロック参照');break;}
-        case 23:{const bi=US(q);const nm=blockNames[bi];if(nm!=null)push({t:'insert',name:nm,p:P(0,0),sx:1,sy:1,rot:0});else skip('寸法');break;}
+        case 23:{const bi=US(q);const nm=blockNames[bi];if(nm!=null)push({t:'_dimblk',name:nm,p:P(0,0),sx:1,sy:1,rot:0});else skip('寸法');break;}
         case 19:{/* ポリライン：続く頂点（20）を SEQEND（17）まで集める */const closed=(opts&1)?!!(RC(q)&1):false;const pts=[],bul=[];let r=end;
           while(r+8<=b){const t2=RC(r),l2=US(r+2);if(l2<8)break;if(t2===20){const f2=RC(r+1),o2=US(r+6);let s=r+8;if(f2&1)s++;if(f2&2)s++;if(f2&4&&false)s+=8;if(f2&8)s+=8;if(f2&0x20){s+=1+RC(s);}
               const v=P(RD(s),RD(s+8));s+=16;let bg=0;if(o2&1)s+=8;if(o2&2)s+=8;if(o2&4){bg=RD(s);s+=8;}pts.push(v);bul.push(bg);r+=l2;continue;}
@@ -3798,6 +3935,34 @@ function dwgLoadPreR13(buf){
   const ents=[];if(entStart&&entEnd>entStart&&entEnd<=u8.length)readEnts(entStart,entEnd,ents,false);
   const blocks={};
   for(let i=0;i<blockNames.length;i++){const a=blkStart+blockAddr[i];if(!(a>=blkStart&&a<Math.min(blkEnd||u8.length,u8.length)))continue;const list=[];const r=readEnts(a,Math.min(blkEnd||u8.length,u8.length),list,true);blocks[blockNames[i]]={base:r.base||P(0,0),ents:list};}
+  for(let idx=0;idx<ents.length;idx++){
+    const e=ents[idx];
+    if(e.t==='_dimblk'){
+      const B=blocks[e.name];
+      const bLines=B?(B.ents||[]).filter(x=>x.t==='line'):[];
+      const bTexts=B?(B.ents||[]).filter(x=>(x.t==='text'||x.t==='mtext')&&x.h>0):[];
+      let converted=false;
+      if(bLines.length>=3&&bTexts.length>=1){
+        const t0=bTexts[0],ta=t0.rot||0,u=P(Math.cos(ta),Math.sin(ta)),n=P(-u.y,u.x);
+        const par=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(cross(unit(sub(ln.b,ln.a)),u))<0.05);
+        const perp=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(dot(unit(sub(ln.b,ln.a)),u))<0.05);
+        if(par.length>=1&&perp.length>=2){
+          par.sort((a,b)=>dist(b.a,b.b)-dist(a.a,a.b));
+          const dl=par[0],p3=mid(dl.a,dl.b);
+          const pickEnd=ln=>Math.abs(dot(sub(ln.a,p3),n))>Math.abs(dot(sub(ln.b,p3),n))?ln.a:ln.b;
+          perp.sort((a,b)=>dot(mid(a.a,a.b),u)-dot(mid(b.a,b.b),u));
+          const p1=pickEnd(perp[0]),p2=pickEnd(perp[perp.length-1]);
+          const estScale=+(t0.h/2.5).toFixed(4);
+          const de={t:'dim',layer:e.layer,dimStyle:'Standard',p1,p2,p3,ang:ta,aligned:false,txt:''};
+          if(e.color!=null)de.color=e.color;
+          if(estScale>0&&Math.abs(estScale-100)>1e-3)de.dimScale=estScale;
+          if(t0.p)de.tp=P(t0.p.x,t0.p.y);
+          ents[idx]=de;converted=true;
+        }
+      }
+      if(!converted){e.t='insert';}
+    }
+  }
   const used=new Set();const visit=(list,dp)=>{if(dp>10)return;for(const e of list)if(e.t==='insert'&&!used.has(e.name)&&blocks[e.name]){used.add(e.name);visit(blocks[e.name].ents,dp+1);}};visit(ents,0);
   for(const n in blocks)if(n.startsWith('*')&&!used.has(n))delete blocks[n];
   if(!layers.some(l=>l.name==='0'))layers.unshift(newLayer('0'));
@@ -3980,6 +4145,7 @@ function dwgRead2004(u8){
             break;}
           case 0x14:case 0x15:case 0x16:case 0x17:case 0x18:case 0x19:case 0x1a:{
             r.k='dim';r.dimType=t;
+            const okPt=q=>q&&isFinite(q.x)&&isFinite(q.y)&&Math.abs(q.x)<1e9&&Math.abs(q.y)<1e9;
             try{
               if(R2010)b.RC();
               r.ext=pt3(b);
@@ -3993,19 +4159,24 @@ function dwgRead2004(u8){
                 const p3=pt3(b),p1=pt3(b),p2=pt3(b);
                 r.p3=P(p3[0],p3[1]);r.p1=P(p1[0],p1[1]);r.p2=P(p2[0],p2[1]);
                 r.extRot=b.BD();r.oblique=b.BD();
+                r.hasGeom=okPt(r.p1)&&okPt(r.p2)&&okPt(r.p3)&&isFinite(r.rot);
               }else if(t===0x18||t===0x19){
                 const p10=pt3(b),p15=pt3(b);
                 r.p10=P(p10[0],p10[1]);r.p15=P(p15[0],p15[1]);r.leaderLen=b.BD();
+                r.hasGeom=okPt(r.p10)&&okPt(r.p15)&&dist(r.p10,r.p15)>1e-9;
               }else if(t===0x17){
                 const p16=b.RD2(),p13=pt3(b),p14=pt3(b),p15=pt3(b),p10=pt3(b);
                 r.p16=P(p16[0],p16[1]);r.p13=P(p13[0],p13[1]);r.p14=P(p14[0],p14[1]);r.p15=P(p15[0],p15[1]);r.p10=P(p10[0],p10[1]);
+                r.hasGeom=okPt(r.p13)&&okPt(r.p14)&&okPt(r.p15)&&okPt(r.p10);
               }else if(t===0x1a){
                 const p10=pt3(b),p13=pt3(b),p14=pt3(b),p15=pt3(b);
                 r.p10=P(p10[0],p10[1]);r.p13=P(p13[0],p13[1]);r.p14=P(p14[0],p14[1]);r.p15=P(p15[0],p15[1]);
+                r.hasGeom=okPt(r.p10)&&okPt(r.p13)&&okPt(r.p14)&&okPt(r.p15);
+              }else{
+                r.hasGeom=false;
               }
-              r.hasGeom=true;
             }catch(dimErr){r.hasGeom=false;}
-            r.dimstyle=absH(o.hb.H(),h);r.block=absH(o.hb.H(),h);
+            r.h1=absH(o.hb.H(),h);r.h2=absH(o.hb.H(),h);
             break;}
           case 0x2c:{const ip=pt3(b);r.ext=pt3(b);const xd=pt3(b);r.w=b.BD();if(R2007)b.BD();r.ht=b.BD();r.att=b.BS();b.BS();b.BD();b.BD();r.s=T(o);r.k='mtext';r.p=P(ip[0],ip[1]);r.rot=Math.atan2(xd[1],xd[0]);r.style=absH(o.hb.H(),h);break;}
           case 0x4d:{const fl=b.BS();if(fl&4)b.BD();let el=0;if(fl&8)el=b.BD();if(fl&2)b.BD();if(fl&1)r.ext=pt3(b);const np=b.BL();let nb=0,nw=0,nid=0;if(fl&16)nb=b.BL();if(R2010&&(fl&1024))nid=b.BL();if(fl&32)nw=b.BL();
@@ -4048,18 +4219,20 @@ function dwgRead2004(u8){
         const e=objCommon(o,h);r={t,h,k:'dimstyle'};r.name=T(o);
         try{
           b.B();if(!R2007)b.BS();b.B();
-          b.B();b.B();b.B();b.B();b.B();b.B();b.B();b.B();
-          b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();
+          // R2000+ DIMSTYLE bit flags (9 bits)
+          for(let k=0;k<9;k++)b.B();
+          // R2000+ BS fields
+          for(let k=0;k<8;k++)b.BS();
+          if(R2007){b.BS();b.BS();}
+          for(let k=0;k<7;k++)b.BS();
           if(R2007)b.BS();
-          b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();b.BS();
-          if(R2007)b.BS();
-          r.dimscale=b.BD();r.dimasz=b.BD();r.dimexo=b.BD();r.dimdli=b.BD();r.dimexe=b.BD();
-          r.dimrnd=b.BD();r.dimdle=b.BD();r.dimtp=b.BD();r.dimtm=b.BD();
+          const ds=b.BD(),asz=b.BD(),exo=b.BD(),dli=b.BD(),exe=b.BD();
+          b.BD();b.BD();b.BD();b.BD();
           if(R2007){b.BD();b.BD();b.BD();b.B();b.BS();b.BD();b.B();b.BD();b.BD();b.B();b.BS();}
-          r.dimtxt=b.BD();r.dimcen=b.BD();r.dimtsz=b.BD();r.dimaltf=b.BD();r.dimlfac=b.BD();
-          r.dimtvp=b.BD();r.dimtfac=b.BD();r.dimgap=b.BD();
-          if(!R2007){T(o);T(o);T(o);T(o);}
-          r.dimdec=b.BS();
+          const txt=b.BD();
+          if(isFinite(ds)&&ds>=0.01&&ds<=100000)r.dimscale=ds;
+          if(isFinite(asz)&&asz>=0.05&&asz<=100)r.dimasz=asz;
+          if(isFinite(txt)&&txt>=0.1&&txt<=100)r.dimtxt=txt;
         }catch(dsErr){}
       }
       else if(t===0x39){const e=objCommon(o,h);r={t,h,k:'ltype'};r.name=T(o);}
@@ -4127,8 +4300,11 @@ function dwgLoad2004(buf){
       case 'pline2d':case 'pline3d':{const pts=[],bul=[];for(const vh of o.verts){const v=O.get(vh);if(v&&v.k==='vertex'&&!(v.vflags&16)){pts.push(v.p);bul.push(v.bulge||0);}}list=ocs(o,bul2ents(pts,bul,!!(o.flags&1)));break;}
       case 'insert':{const B=bh[o.block];if(!B){skip('ブロック参照（定義なし）');break;}const nc=o.cols||1,nr=o.rows||1;for(let ci=0;ci<nc;ci++)for(let ri=0;ri<nr;ri++){const off=rotP(P(ci*(o.csp||0),ri*(o.rsp||0)),P(0,0),o.rot||0);list.push({t:'insert',name:B.name,p:add(o.p,off),sx:o.sx||1,sy:o.sy||1,rot:o.rot||0});}ocs(o,list);used[B.name]=2;break;}
       case 'dim':{
-        const dsObj=o.dimstyle?O.get(o.dimstyle):null;
-        const dsName=(dsObj&&dsObj.k==='dimstyle'&&dsObj.name)?dsObj.name:'Standard';
+        const cand1=o.h1?O.get(o.h1):null,cand2=o.h2?O.get(o.h2):null;
+        const dsObj=(cand1&&cand1.k==='dimstyle')?cand1:((cand2&&cand2.k==='dimstyle')?cand2:null);
+        const blkH=bh[o.h2]?o.h2:(bh[o.h1]?o.h1:null);
+        o.block=blkH;
+        const dsName=(dsObj&&dsObj.name)?dsObj.name:'Standard';
         const rawTxt=dxfText(o.userText||'');
         let txt=rawTxt,pre='',suf='';
         const bi=rawTxt.indexOf('<>');
@@ -4190,7 +4366,29 @@ function dwgLoad2004(buf){
           }
         }
         const B=bh[o.block];if(!B){skip('寸法（ブロックなし）');break;}
-        list=[{t:'insert',name:B.name,p:P(0,0),sx:1,sy:1,rot:0}];used[B.name]=2;break;
+        // 定義点ビットが読めなかった場合でも、匿名ブロック(*D)内の線分と文字から長さ・平行寸法を自動復元
+        const bLines=(B.ents||[]).filter(x=>x.t==='line');
+        const bTexts=(B.ents||[]).filter(x=>(x.t==='text'||x.t==='mtext')&&x.h>0);
+        if(bLines.length>=3&&bTexts.length>=1){
+          // 最も長い線分または文字に平行な線分を寸法線候補として探し、その両端から延びる2本の補助線を特定
+          const t0=bTexts[0],ta=t0.rot||0,u=P(Math.cos(ta),Math.sin(ta)),n=P(-u.y,u.x);
+          const par=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(cross(unit(sub(ln.b,ln.a)),u))<0.05);
+          const perp=bLines.filter(ln=>dist(ln.a,ln.b)>1e-6&&Math.abs(dot(unit(sub(ln.b,ln.a)),u))<0.05);
+          if(par.length>=1&&perp.length>=2){
+            par.sort((a,b)=>dist(b.a,b.b)-dist(a.a,a.b));
+            const dl=par[0],p3=mid(dl.a,dl.b);
+            const pickEnd=ln=>Math.abs(dot(sub(ln.a,p3),n))>Math.abs(dot(sub(ln.b,p3),n))?ln.a:ln.b;
+            perp.sort((a,b)=>dot(mid(a.a,a.b),u)-dot(mid(b.a,b.b),u));
+            const p1=pickEnd(perp[0]),p2=pickEnd(perp[perp.length-1]);
+            const rawTxt=dxfText(o.userText||'');
+            let txt=rawTxt,pre='',suf='';const bi=rawTxt.indexOf('<>');if(bi>=0){pre=rawTxt.slice(0,bi);suf=rawTxt.slice(bi+2);txt='';}
+            const de=applyPS({t:'dim',p1,p2,p3,ang:ta,aligned:false,txt});
+            if(t0.p)de.tp=P(t0.p.x,t0.p.y);
+            list=ocs(o,[de]);break;
+          }
+        }
+        const fbIns=applyPS({t:'insert',name:B.name,dimStyle:dsName,p:P(0,0),sx:1,sy:1,rot:0});
+        list=[fbIns];used[B.name]=2;break;
       }
       case 'solid':{const p=o.pts,q=[p[0],p[1],p[3],p[2]],r=[];for(const x of q)if(!r.length||dist(r[r.length-1],x)>1e-12)r.push(x);if(r.length>2&&dist(r[0],r[r.length-1])<1e-12)r.pop();if(r.length>=3)list=ocs(o,[{t:'solid',pts:r}]);break;}
       case '3dface':list=[{t:'pline',pts:o.pts,closed:true}];break;
@@ -4213,10 +4411,49 @@ function dwgLoad2004(buf){
   if(!layers.some(l=>l.name==='0'))layers.unshift(newLayer('0'));
   const addL=e=>{if(!layers.some(l=>l.name===e.layer))layers.push(newLayer(e.layer));};model.forEach(addL);for(const b of Object.values(blocks))b.ents.forEach(addL);
   if(R.stats.errors)stats.skip['読めなかったオブジェクト']=R.stats.errors;
+  // 各寸法スタイルごとに、図面内の実際の寸法文字高さから「読み込み時点で元の文字サイズが100%維持される尺度」を自動調整
+  for(const sty of dimStyleMap.values()){
+    const sampleHeights=[];
+    for(const e of model){
+      if((e.dimStyle||'Standard')!==sty.name)continue;
+      if(e.t==='insert'&&blocks[e.name]){
+        const tEnt=blocks[e.name].ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>1e-6);
+        if(tEnt)sampleHeights.push(tEnt.h);
+      }else if(['dim','rdim','adim'].includes(e.t)&&e.dimScale>0){
+        sampleHeights.push(sty.dimTextPaper*e.dimScale);
+      }
+    }
+    if(sampleHeights.length){
+      sampleHeights.sort((a,b)=>a-b);
+      const medH=sampleHeights[Math.floor(sampleHeights.length/2)];
+      if(medH>1e-6){
+        // 用紙上文字高さが異常値（5mm超や0.5mm未満）になっていたら標準の 2.5mm に正規化
+        if(!(sty.dimTextPaper>=0.5&&sty.dimTextPaper<=5))sty.dimTextPaper=2.5;
+        if(!(sty.dimArrowPaper>=0.5&&sty.dimArrowPaper<=5))sty.dimArrowPaper=2.5;
+        sty.dimScale=+(medH/sty.dimTextPaper).toFixed(4);
+      }
+    }
+  }
+  // 各寸法の個別オーバーライド(dimScale)も、スタイルの尺度と一致していれば不要なオーバーライドを外してスタイルに直結させる
+  for(const e of model){
+    const sty=dimStyleMap.get(e.dimStyle||'Standard');
+    if(!sty)continue;
+    if(e.t==='insert'&&blocks[e.name]){
+      const tEnt=blocks[e.name].ents.find(x=>(x.t==='text'||x.t==='mtext')&&x.h>1e-6);
+      if(tEnt){
+        const exactSc=+(tEnt.h/sty.dimTextPaper).toFixed(4);
+        if(Math.abs(exactSc-sty.dimScale)<=0.05)delete e.dimScale;
+        else if(exactSc>0)e.dimScale=exactSc;
+      }
+    }else if(e.dimScale>0&&Math.abs(e.dimScale-sty.dimScale)<=0.05){
+      delete e.dimScale;
+    }
+  }
   const dwgDimStyles=[...dimStyleMap.values()];
+  const activeSty=dwgDimStyles.find(s=>model.some(e=>(e.dimStyle||'Standard')===s.name))||dwgDimStyles[0];
   const dwgSt=newSt();
-  Object.assign(dwgSt,{dimScale:dwgDimStyles[0].dimScale,dimTextPaper:dwgDimStyles[0].dimTextPaper,dimArrowPaper:dwgDimStyles[0].dimArrowPaper,arrowType:dwgDimStyles[0].arrowType,dimDec:dwgDimStyles[0].dimDec,scaleN:Math.round(dwgDimStyles[0].dimScale)||100});
-  return {ents:model,blocks,layers,st:dwgSt,dimStyles:dwgDimStyles,curDimStyle:dwgDimStyles[0].name,stats,ver:R.ver};
+  Object.assign(dwgSt,{dimScale:activeSty.dimScale,dimTextPaper:activeSty.dimTextPaper,dimArrowPaper:activeSty.dimArrowPaper,arrowType:activeSty.arrowType,dimDec:activeSty.dimDec,scaleN:Math.round(activeSty.dimScale)||100});
+  return {ents:model,blocks,layers,st:dwgSt,dimStyles:dwgDimStyles,curDimStyle:activeSty.name,stats,ver:R.ver};
 }
 /* ---------------- 部品作図：寸法データ（exe版 KaruCAD Rev.15 から移植。JIS の寸法表と照合済み） ---------------- */
 const PD={
@@ -5062,7 +5299,7 @@ async function loadFile(f,handle){
     fixBlockCenterHiddenColor();
     updateTitle();updateStatus();refreshLayerUI();zoomExtents();d.viewInit=true;
     renderDocTabs();
-  }catch(e){ask('ファイルを開けませんでした。\n'+(e&&e.message||e),[{label:'OK',value:'ok',primary:true}]);}
+  }catch(e){const msg=(e&&e.message)||String(e);hist('読込エラー ('+f.name+'): '+msg);ask('ファイルを開けませんでした。\n'+msg,[{label:'OK',value:'ok',primary:true}]);}
 }
 function dxfBlob(){return new Blob([encodeSjis(dxfBuild())],{type:'application/dxf'});}
 async function saveFile(as){cancelCmd(true);const nm=/\.dxf$/i.test(doc.name)?doc.name:(doc.name==='無題'?'図面.dxf':doc.name+'.dxf');
